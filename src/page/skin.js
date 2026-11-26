@@ -70,7 +70,19 @@
 
   var existing = document.getElementById(STYLE_ID);
   var oldLayer = document.getElementById(LAYER_ID);
-  if (oldLayer) oldLayer.remove();
+  if (M.previousLayer) { M.previousLayer.remove(); M.previousLayer = null; }
+  if (oldLayer && sameBackground && config.video && oldLayer.isConnected) {
+    // A new video shows nothing until its first frame is decoded. The old layer stays where it
+    // is, held in place by inline styles under a different id, until the new one has a frame.
+    var box = oldLayer.getBoundingClientRect();
+    var radius = getComputedStyle(oldLayer).borderRadius;
+    oldLayer.id = LAYER_ID + '-previous';
+    oldLayer.style.cssText += ';position:fixed;left:' + box.left + 'px;top:' + box.top + 'px;width:' + box.width +
+      'px;height:' + box.height + 'px;border-radius:' + radius + ';pointer-events:none;overflow:hidden;';
+    M.previousLayer = oldLayer;
+  } else if (oldLayer) {
+    oldLayer.remove();
+  }
   M.wallpaperLayer = null;
   if (!config.background) {
     if (existing) existing.remove();
@@ -137,6 +149,18 @@
       return video;
     });
     if (resumeAt > 0) copies[0].currentTime = resumeAt;
+    if (M.previousLayer) {
+      var previous = M.previousLayer;
+      var dropPrevious = function () {
+        clearTimeout(previousTimer);
+        previous.remove();
+        if (M.previousLayer === previous) M.previousLayer = null;
+      };
+      var previousTimer = setTimeout(dropPrevious, 1500);
+      copies[0].addEventListener(resumeAt > 0 ? 'seeked' : 'loadeddata', function () {
+        requestAnimationFrame(dropPrevious);
+      }, { once: true });
+    }
     var looper = M.wallpaperLooper = seamlessLoop(copies[0], copies[1], { loopStart: 0, end: config.videoEnd });
     // Nothing to watch while Codex is minimised or in the tray.
     M.visibilityListener = function () {

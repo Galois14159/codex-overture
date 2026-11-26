@@ -202,9 +202,27 @@ const steps = [
     'return t.bottom <= p.top || t.left >= p.right;', true],
   ['Escape closes the menu', 'R.querySelector(".panel").dispatchEvent(new KeyboardEvent("keydown", ' +
     '{ key: "Escape", bubbles: true })); await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true],
-  ['Escape right after a mouse open closes it', 'const t = ' + TRIGGER + '; t.click(); t.focus(); ' +
-    't.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true })); ' +
-    'await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true],
+  ['Escape right after a mouse open closes it', async (page, send) => {
+    const box = await page('const b = ' + TRIGGER + '.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
+    await clickAt(send, box[0], box[1]);
+    const opened = await page(TICK + 'return !R.querySelector(".panel").hidden;');
+    await enter(send, 'Escape', 27);
+    return [opened, await page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;')];
+  }, [true, true]],
+  ['Escape still closes after a press on a blank part of the menu', async (page, send) => {
+    const box = await page(TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + S(state) + '); ' +
+      'R.querySelector(\'[data-focus="segment:background"]\').click(); ' +
+      'const b = R.querySelector(".control .label").getBoundingClientRect(); return [b.x + 5, b.y + b.height / 2];');
+    await clickAt(send, box[0], box[1]);
+    await enter(send, 'Escape', 27);
+    return page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;');
+  }, true],
+  ['closing the menu disarms 确认删除', TRIGGER + '.click(); ' + TICK + row('backgrounds/b.png') + '.querySelector(".tool.danger").click(); ' +
+    'const armed = Boolean(R.querySelector(".confirm")); ' + TRIGGER + '.click(); await new Promise(r => setTimeout(r, 250)); ' +
+    TRIGGER + '.click(); ' + TICK + 'return [armed, Boolean(R.querySelector(".confirm"))];', [true, false]],
+  ['a reply that lands while the menu closes shows no notice', TRIGGER + '.click(); ' + TICK +
+    'window.__overture.menu.setState(' + S(Object.assign({}, state, { message: '已改名为「b2」。' })) + '); ' +
+    'await new Promise(r => setTimeout(r, 300)); return R.querySelector(".toast").classList.contains("show");', false],
   // From here on, real key presses (keyDown with its character, as Chromium needs for buttons).
   ['a mouse click on 皮肤 after Escape drops the keyboard ring', async (page, send) => {
     const T = TRIGGER;
@@ -234,6 +252,22 @@ const steps = [
     const asked = await page(focusKey);
     return [asked, await page('await new Promise(r => setTimeout(r, 4600)); ' + focusKey)];
   }, ['confirm:background:backgrounds/b.png', 'delete:background:backgrounds/b.png']],
+  ['the hover preview and the frame preview never show together', async (page, send) => {
+    const withIntro = S(Object.assign({}, state, { intro: 'intros/x.mp4',
+      intros: [Object.assign({}, state.intros[0], { loop: 10 }), { id: 'intros/y.mp4', name: 'y', video: true, frames: 50, end: 2, loop: 0 }] }));
+    await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + withIntro + '); ' +
+      'R.querySelector(\'[data-focus="segment:intro"]\').click(); R.querySelector(".frame-input").focus(); return true;');
+    const frameShown = await page(TICK + 'return R.querySelector(".preview.frame").classList.contains("show");');
+    const box = await page('const b = R.querySelector(\'.page[data-tab="intro"] .row[data-id="intros/y.mp4"]\').getBoundingClientRect(); ' +
+      'return [b.x + 30, b.y + b.height / 2];');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box[0], y: box[1] });
+    // No thumbnail comes from a host here, so the hover bubble is given one.
+    await page('await new Promise(r => setTimeout(r, 250)); window.__overture.menu.setPreview("intros/y.mp4", ' +
+      '"data:image/gif;base64,R0lGODlhAQABAAAAACw="); return true;');
+    const after = await page('await new Promise(r => setTimeout(r, 200)); return [R.querySelector(".preview:not(.frame)").classList.contains("show"), ' +
+      'R.querySelector(".preview.frame").classList.contains("show")];');
+    return [frameShown].concat(after);
+  }, [true, true, false]],
   ['a preview video is capped like a thumbnail', 'const v = R.querySelector(".preview.frame video"); ' +
     'return v ? [getComputedStyle(v).maxWidth, getComputedStyle(v).maxHeight] : "no clip element";', ['240px', '200px']]
 ];

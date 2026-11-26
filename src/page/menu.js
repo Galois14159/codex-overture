@@ -56,6 +56,7 @@
       'background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(8px);box-shadow:var(--overlay);}' +
 
     // The panel: Codex's dropdown surface, ring and shadow.
+    '.panel:focus{outline:none;}' +
     '.panel{position:fixed;z-index:2147483000;width:' + PANEL_WIDTH + 'px;box-sizing:border-box;border-radius:16px;overflow:hidden;' +
       'color:var(--fg);font:inherit;font-size:13px;font-weight:430;line-height:1.43;' +
       'background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(8px);box-shadow:var(--overlay);' +
@@ -217,6 +218,9 @@
   var panel = document.createElement('div');
   panel.className = 'panel';
   panel.hidden = true;
+  // Focusable itself: a press on a label or a blank part would otherwise send the focus to the
+  // page, where Escape no longer closes the menu.
+  panel.tabIndex = -1;
   // The tabs stay put above the scrolling list; the last tab chosen is remembered.
   var TAB_KEY = 'overture-menu-tab';
   var tab = 'background';
@@ -340,6 +344,9 @@
 
   function showPreview() {
     if (!previewing || !menuOpen()) return;
+    // Both bubbles sit at the same place beside the panel; the frame preview comes back with the
+    // next change of the loop start.
+    hideFrame();
     var asset = previewing.asset;
     var url = previews[asset.id];
     // A video without a thumbnail (Windows cannot read every codec Codex plays, such as
@@ -1205,6 +1212,7 @@
     trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (!open) {
       cancelDrag();
+      dropConfirm();
       hideToast();
       hidePreview();
       releaseVideos();
@@ -1358,7 +1366,7 @@
         editingDraft = null;
       }
       dropConfirm();
-      if (!panel.hidden) {
+      if (menuOpen()) {
         matchCodex();
         renderSoon();
         position();
