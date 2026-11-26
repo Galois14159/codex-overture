@@ -133,6 +133,21 @@ namespace CodexOverture.Tests
         }
 
         [Test]
+        private static void HeldSettingsStillAnswerWithANotice()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            library.Save(library.Load());
+            var page = new FakePage();
+            using (new FileStream(Path.Combine(library.Root, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+                Run(new MenuController(library, page, () => IntPtr.Zero), Message("select-background", "id", id));
+            Assert.True(page.State != null, "a state went back");
+            Assert.Equal("文件正被其他程序使用，请稍后再试。", (string)page.State["message"], "the notice says why");
+            Assert.True(page.State["background"] == null, "the unsaved choice is not shown as made");
+            Assert.Equal(1, ((object[])page.State["backgrounds"]).Length, "the list still comes from the folder");
+        }
+
+        [Test]
         private static void ABusyFirstFrameDoesNotTurnADeleteIntoAnError()
         {
             string root = TestFiles.TempRoot();

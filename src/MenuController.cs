@@ -206,7 +206,18 @@ namespace CodexOverture
                 Log.Write("menu request " + Json.Str(message, "type") + " failed: " + error);
                 notice = Explain(error);
             }
-            await page.SendMenuStateAsync(BuildState(library, library.Load(), notice));
+            // A state always goes back: the page shows a choice before it is confirmed, and only this
+            // corrects it. Settings that cannot be read now are reported, and the lists still come
+            // from the folders.
+            Preferences current;
+            try { current = library.Load(); }
+            catch (Exception error)
+            {
+                Log.Write("reading settings for the menu failed: " + error.Message);
+                if (notice.Length == 0) notice = Explain(error);
+                current = new Preferences();
+            }
+            await page.SendMenuStateAsync(BuildState(library, current, notice));
         }
 
         internal static string Explain(Exception error)
