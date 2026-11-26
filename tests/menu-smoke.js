@@ -54,6 +54,10 @@ const row = id => 'R.querySelector(\'.row[data-id="' + id + '"]\')';
 // [what, page code returning a value, the expected value]
 const steps = [
   ['the menu opens', TRIGGER + '.click(); return R.querySelector(".panel").hidden;', false],
+  ['clicking 无 turns the background off', 'const mark = window.sent.length; ' +
+    'R.querySelector(\'[data-focus="row:background:"]\')' +
+    '.click(); const sent = window.sent.slice(mark).filter(m => m.type === "select-background").pop(); ' +
+    'window.__overture.menu.setState(' + S(state) + '); return sent ? [sent.id] : "nothing sent";', [null]],
   ['clicking a row sends the selection', 'const r = ' + row('backgrounds/b.png') + '; r.focus(); r.click(); ' +
     'return window.sent.some(m => m.type === "select-background" && m.id === "backgrounds/b.png");', true],
   ['a host state keeps the focus and shows its notice', 'window.__overture.menu.setState(' +
@@ -200,8 +204,10 @@ function finish(code) {
   finish.called = true;
   finishing = true;
   edge.kill();
+  // Edge's helper processes may hold profile files for a moment after it is killed.
   setTimeout(() => {
-    try { fs.rmSync(profile, { recursive: true, force: true }); } catch (error) { }
+    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+    catch (error) { console.log('note: could not remove ' + profile + ': ' + error.message); }
     process.exit(code);
   }, 500);
 }

@@ -718,7 +718,8 @@
       line.addEventListener('mouseleave', hidePreview);
     }
     // Not the row just deleted: a repeated Enter on 确认删除 lands on it once the focus moved.
-    function pick() { if (!selected && id !== deletedId) choose(kind, id); }
+    // 无 (id null) is never the deleted one.
+    function pick() { if (!selected && (id === null || id !== deletedId)) choose(kind, id); }
     line.addEventListener('click', pick);
     line.addEventListener('keydown', function (event) {
       // Enter on the rename or delete button belongs to that button.
