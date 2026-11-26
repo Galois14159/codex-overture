@@ -119,6 +119,37 @@ namespace CodexOverture.Tests
         }
 
         [Test]
+        private static void AHoverVideoIsAnsweredEvenWithTheSettingsHeld()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            library.Save(library.Load());
+            var page = new FakePage();
+            using (new FileStream(Path.Combine(library.Root, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+                Run(new MenuController(library, page, () => IntPtr.Zero),
+                    new Dictionary<string, object> { { "type", "video" }, { "id", "intros/none.mp4" }, { "kind", "intro" } });
+            Assert.Equal("intros/none.mp4|none", page.LoopVideo, "answered with no video");
+            Assert.True(page.State == null, "no notice for a hover");
+        }
+
+        [Test]
+        private static void ABusyFirstFrameDoesNotTurnADeleteIntoAnError()
+        {
+            string root = TestFiles.TempRoot();
+            Directory.CreateDirectory(Path.Combine(root, "intros"));
+            Directory.CreateDirectory(Path.Combine(root, "cache", "intros"));
+            File.WriteAllText(Path.Combine(root, "intros", "a.mp4"), "x");
+            string poster = Path.Combine(root, "cache", "intros", "a.mp4.poster.png");
+            File.WriteAllText(poster, "x");
+            var library = new AssetLibrary(root);
+            var page = new FakePage();
+            using (new FileStream(poster, FileMode.Open, FileAccess.Read, FileShare.None))
+                Run(new MenuController(library, page, () => IntPtr.Zero), Message("delete-intro", "id", "intros/a.mp4"));
+            Assert.Equal("已删除「a」。", (string)page.State["message"], "deleted is said");
+            Assert.True(!File.Exists(Path.Combine(root, "intros", "a.mp4")), "deleted");
+        }
+
+        [Test]
         private static void SystemErrorsAreNamedForWhatTheyAre()
         {
             Assert.Equal("磁盘空间不够，操作没有完成。", MenuController.Explain(new IOException("disk", unchecked((int)0x80070070))), "disk full");

@@ -61,6 +61,18 @@ namespace CodexOverture
         internal async Task HandleAsync(IDictionary<string, object> message)
         {
             string type = Json.Str(message, "type");
+            // Hovering needs no settings. Reading them first could fail (settings.json held by
+            // another program), and the page would wait for a video answer that never came.
+            if (type == "preview")
+            {
+                await SendPreviewAsync(Json.Str(message, "id"), Json.Str(message, "kind") == "intro");
+                return;
+            }
+            if (type == "video")
+            {
+                await SendVideoAnswerAsync(Json.Str(message, "id"), Json.Str(message, "kind") == "intro");
+                return;
+            }
             string notice = "";
             try
             {
@@ -72,9 +84,6 @@ namespace CodexOverture
                     case "menu-open":
                         library.PruneCache();
                         break;
-                    case "preview":
-                        await SendPreviewAsync(Json.Str(message, "id"), Json.Str(message, "kind") == "intro");
-                        return;
                     case "reorder":
                     {
                         // The page already shows the new order.
@@ -89,23 +98,6 @@ namespace CodexOverture
                         // The page already shows the value; only failures come back as a notice.
                         double? frame = Json.Num(message, "frame");
                         library.SetLoopFrame(Json.Str(message, "id"), frame.HasValue ? (int)Math.Round(frame.Value) : 0);
-                        return;
-                    }
-                    case "video":
-                    {
-                        // The page waits for an answer either way, so a failure is reported as a
-                        // missing video rather than a notice.
-                        string id = Json.Str(message, "id");
-                        string path = library.Resolve(id, Json.Str(message, "kind") == "intro");
-                        if (path != null && (!AssetLibrary.IsVideo(path) || AssetLibrary.TooBig(path))) path = null;
-                        bool sent = false;
-                        try
-                        {
-                            await page.SendVideoAsync(id, path);
-                            sent = true;
-                        }
-                        catch (Exception error) { Log.Write("sending " + id + " failed: " + error.Message); }
-                        if (!sent) await page.SendVideoAsync(id, null);
                         return;
                     }
                     case "select-background":
@@ -126,7 +118,9 @@ namespace CodexOverture
                         }
                         preferences.Background = id;
                         library.Save(preferences);
-                        notice = await ApplyKeptAsync("背景已选好，但这次没能显示出来，下次打开 Codex 时会再试。");
+                        notice = await ApplyKeptAsync(id == null
+                            ? "已改为「无」，但背景这次没能撤下，下次打开 Codex 时会恢复原样。"
+                            : "背景已选好，但这次没能显示出来，下次打开 Codex 时会再试。");
                         break;
                     }
                     case "wallpaper-missing":
@@ -249,6 +243,26 @@ namespace CodexOverture
             }
             catch (Exception error) { Log.Write("applying the skin failed: " + error.Message); }
             return shown ? "" : notShown;
+        }
+
+        // The page waits for an answer either way, so a failure is answered as a missing video
+        // rather than a notice.
+        private async Task SendVideoAnswerAsync(string id, bool intro)
+        {
+            bool sent = false;
+            try
+            {
+                string path = library.Resolve(id, intro);
+                if (path != null && (!AssetLibrary.IsVideo(path) || AssetLibrary.TooBig(path))) path = null;
+                await page.SendVideoAsync(id, path);
+                sent = true;
+            }
+            catch (Exception error) { Log.Write("sending " + id + " failed: " + error.Message); }
+            if (!sent)
+            {
+                try { await page.SendVideoAsync(id, null); }
+                catch (Exception error) { Log.Write("answering for " + id + " failed: " + error.Message); }
+            }
         }
 
         // Previews never show a notice: a missing one just leaves the bubble empty.

@@ -545,7 +545,11 @@ namespace CodexOverture
             string selected = video ? preferences.Intro : preferences.Background;
             File.Delete(path);
             string poster = PosterFor(path);
-            if (File.Exists(poster)) File.Delete(poster);
+            // The first frame is only a cache, as in Rename: a busy one is pruned later instead of
+            // turning a delete that worked into an error.
+            try { if (File.Exists(poster)) File.Delete(poster); }
+            catch (IOException error) { Log.Write("deleting the poster of " + path + " failed: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Log.Write("deleting the poster of " + path + " failed: " + error.Message); }
             // Saving drops the selection, loop, strength and order entries, since the file no longer resolves.
             string id = Folder(video) + "/" + Path.GetFileName(path);
             if (string.Equals(selected, id, StringComparison.OrdinalIgnoreCase) || preferences.Loops.ContainsKey(id) ||
