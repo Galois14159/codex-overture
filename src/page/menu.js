@@ -569,6 +569,17 @@
   }
 
   var pointerHeld = false;
+  var renderPending = false;
+
+  // A rebuild while a button is held would replace what was pressed: the click never arrives and
+  // a slider drag ends before its change. Then it waits until that click is done.
+  function renderSoon() {
+    if (pointerHeld) { renderPending = true; return; }
+    render();
+  }
+
+  // A loop start typed or dragged but not yet saved, so a state from the host does not undo it.
+  var pendingLoop = null;
 
   function dropConfirm() {
     confirmId = null;
@@ -590,7 +601,7 @@
       if (fromKey) focusNext = 'row:' + kind + ':' + asset.id;
       var name = input.value.trim();
       if (save && name && name !== asset.name) send('rename-' + kind, { id: asset.id, name: name });
-      render();
+      renderSoon();
     }
     // Keys stay in the field instead of reaching Codex's own shortcuts.
     ['keydown', 'keypress', 'keyup'].forEach(function (type) {
@@ -606,7 +617,9 @@
     // Clicking elsewhere keeps the new name, like renaming a chat in Codex. A field that a
     // re-render took away was not the user's doing: its replacement carries on.
     input.addEventListener('blur', function () {
-      if (!input.isConnected) { done = true; return; }
+      // Chromium blurs a focused field it is about to remove, while it is still in the page, so a
+      // rebuild counts as one too.
+      if (rebuilding || !input.isConnected) { done = true; return; }
       // Another window took the focus (say, to copy a name): the field waits, and gets the
       // focus back with the window.
       if (!document.hasFocus()) return;
@@ -973,9 +986,12 @@
       current = Math.max(0, Math.min(max, Math.round(value) || 0));
       show(current);
       showFrame(item, current, line);
+      // Kept at once, so a rebuild before the save shows this frame and not the old one.
+      item.loop = current;
+      pendingLoop = { id: item.id, frame: current };
       clearTimeout(saveTimer);
       saveTimer = setTimeout(function () {
-        item.loop = current;
+        pendingLoop = null;
         send('loop', { id: item.id, frame: current });
       }, 300);
     }
@@ -1030,7 +1046,17 @@
     return node;
   }
 
+  var rebuilding = false;
+
   function render() {
+    if (rebuilding) return;
+    rebuilding = true;
+    try { rebuild(); }
+    finally { rebuilding = false; }
+  }
+
+  function rebuild() {
+    renderPending = false;
     // Rebuilding drops the focus; the control that had it (or the one asked for) gets it back.
     var focused = panelShadow.activeElement;
     var key = focusNext || (focused && panel.contains(focused) ? focused.getAttribute('data-focus') : null);
@@ -1179,10 +1205,16 @@
   }
   document.addEventListener('pointerdown', onOutside, true);
   function onPointerDown(event) { pointerHeld = event.composedPath().indexOf(panelHost) >= 0; }
-  function onPointerUp() { pointerHeld = false; }
+  function onPointerUp() {
+    pointerHeld = false;
+    // After the click: pointerup, mouseup and click run in one task.
+    if (renderPending) setTimeout(function () { if (renderPending && !panel.hidden) render(); renderPending = false; }, 0);
+  }
   document.addEventListener('pointerdown', onPointerDown, true);
   document.addEventListener('pointerup', onPointerUp, true);
   document.addEventListener('pointercancel', onPointerUp, true);
+  // A release outside Codex may never reach the page.
+  window.addEventListener('blur', onPointerUp);
 
   // Returns the gear's slot in the rail column: our button goes right above it.
   function findAnchor() {
@@ -1237,6 +1269,7 @@
         before.forEach(function (id) { if (after.indexOf(id) < 0) forgetAsset(id); });
         after.forEach(function (id) { if (before.indexOf(id) < 0) forgetAsset(id); });
         state = next;
+        if (pendingLoop) (state.intros || []).forEach(function (intro) { if (intro.id === pendingLoop.id) intro.loop = pendingLoop.frame; });
       }
       // A rename in progress carries on unless its asset is gone.
       if (editingId !== null && assetIds(state).indexOf(editingId) < 0) {
@@ -1246,7 +1279,7 @@
       dropConfirm();
       if (!panel.hidden) {
         matchCodex();
-        render();
+        renderSoon();
         position();
         if (state.message) showToast(state.message);
       }
@@ -1265,6 +1298,7 @@
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('pointercancel', onPointerUp, true);
+      window.removeEventListener('blur', onPointerUp);
       host.remove();
       panelHost.remove();
     }

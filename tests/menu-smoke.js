@@ -15,7 +15,10 @@ const port = 9400 + Math.floor(Math.random() * 500);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'overture-smoke-'));
 const edge = spawn(edgePath, ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + profile,
   '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
+edge.on('error', error => { console.log('FAIL menu smoke test: Edge did not start: ' + error.message); finish(1); });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Ends the run if Edge stops answering, rather than hanging the build.
+setTimeout(() => { console.log('FAIL menu smoke test: timed out'); finish(1); }, 60000).unref();
 
 function targets() {
   return new Promise((resolve, reject) => {
@@ -62,6 +65,16 @@ const steps = [
     'const j = R.querySelector(".rename"); return [j && j.value, R.activeElement === j];', ['zz', true]],
   ['Escape ends the rename on its row', 'R.querySelector(".rename").dispatchEvent(new KeyboardEvent("keydown", ' +
     '{ key: "Escape", bubbles: true })); ' + focusKey, 'row:background:backgrounds/a.png'],
+  // Chromium sends no click when the pressed element is replaced before the release, so the
+  // pressed row must still be in the page then.
+  ['clicking another row mid-rename saves and selects', row('backgrounds/a.png') + '.querySelector(".tool:not(.danger)").click(); ' +
+    TICK + 'const i = R.querySelector(".rename"); i.focus(); i.value = "a2"; i.dispatchEvent(new Event("input")); ' +
+    'const b = ' + row('backgrounds/b.png') + '; const at = { bubbles: true, composed: true, pointerId: 1, button: 0 }; ' +
+    'b.dispatchEvent(new PointerEvent("pointerdown", at)); b.focus(); document.dispatchEvent(new PointerEvent("pointerup", at)); ' +
+    'if (!b.isConnected) return "the pressed row was replaced"; b.click(); ' + TICK +
+    'const renamed = window.sent.some(m => m.type === "rename-background" && m.name === "a2"); ' +
+    'const chosen = window.sent.filter(m => m.type === "select-background").pop(); ' +
+    'return [renamed, chosen && chosen.id];', [true, 'backgrounds/b.png']],
   ['dragging a row sends the new order', 'const rows = [...R.querySelectorAll(".page[data-tab=background] .row[data-id]")]; ' +
     'const box = rows[1].getBoundingClientRect(); ' +
     'const at = y => ({ bubbles: true, composed: true, pointerId: 1, button: 0, clientX: box.x + 20, clientY: box.y + 5 + y }); ' +
@@ -82,9 +95,12 @@ const steps = [
 (async () => {
   let list = [];
   for (let i = 0; i < 100 && !list.some(t => t.type === 'page'); i++) {
-    try { list = await targets(); } catch (error) { await sleep(100); }
+    try { list = await targets(); } catch (error) { list = []; }
+    if (!list.some(t => t.type === 'page')) await sleep(100);
   }
-  const socket = new WebSocket(list.find(t => t.type === 'page').webSocketDebuggerUrl);
+  const target = list.find(t => t.type === 'page');
+  if (!target) throw new Error('Edge showed no page in 10 seconds');
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
   const pending = {};
   const errors = [];
   let next = 0;
@@ -109,8 +125,13 @@ const steps = [
     }
     return reply.result.result.value;
   };
-  await new Promise(resolve => { socket.onopen = resolve; });
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = () => reject(new Error('could not connect to Edge'));
+  });
   await send('Runtime.enable');
+  // Headless Edge has no window focus; Codex's window does, and the rename relies on it.
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await run('document.body.innerHTML = \'<nav><button aria-label="打开个人资料菜单">⚙</button></nav>\'; ' +
     'window.sent = []; window.__overtureHost = text => window.sent.push(JSON.parse(text)); true');
   await run(script + '; true');
