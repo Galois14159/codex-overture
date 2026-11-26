@@ -129,37 +129,12 @@ namespace CodexOverture.Tests
         private static void TheMenuAnswersPreviewRequests()
         {
             AssetLibrary library = LibraryWith("sea.png", 8, 8);
-            var page = new PreviewPage();
+            var page = new FakePage();
             var menu = new MenuController(library, page, () => IntPtr.Zero);
             var message = new Dictionary<string, object> { { "type", "preview" }, { "id", "backgrounds/sea.png" }, { "kind", "background" } };
-            if (!menu.HandleAsync(message).Wait(10000)) throw new Exception("menu request did not finish");
-            Assert.Equal("backgrounds/sea.png|True", page.Last, "preview sent");
+            TestFiles.Run(menu, message);
+            Assert.Equal("backgrounds/sea.png|True", page.Previews[page.Previews.Count - 1], "preview sent");
             Assert.True(page.State == null, "no menu state for a preview");
-        }
-
-        private sealed class PreviewPage : ISkinPage
-        {
-            internal string Last;
-            internal object State;
-
-            public Task ApplySkinAsync(Preferences preferences, bool evaluateNow) { return Task.FromResult(0); }
-
-            public Task SendMenuStateAsync(object state)
-            {
-                State = state;
-                return Task.FromResult(0);
-            }
-
-            public Task SendPreviewAsync(string id, string dataUrl)
-            {
-                Last = id + "|" + (dataUrl != null);
-                return Task.FromResult(0);
-            }
-
-            public Task SendVideoAsync(string id, string videoPath)
-            {
-                return Task.FromResult(0);
-            }
         }
     }
 }

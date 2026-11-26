@@ -8,7 +8,7 @@ namespace CodexOverture.Tests
     {
         private static string CopyDefaultIntro()
         {
-            string source = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "fixtures", "sample.mp4"));
+            string source = TestFiles.SampleVideo;
             string target = Path.Combine(TestFiles.TempRoot(), "intro.mp4");
             File.Copy(source, target);
             return target;

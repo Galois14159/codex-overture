@@ -7,25 +7,19 @@ namespace CodexOverture.Tests
 {
     internal static class LoopFrameTests
     {
-        // The fixture is 4.8 s at 30 fps: 144 frames, frame n starting at (n - 1) / 30 s.
-        private static string Sample()
-        {
-            return Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "fixtures", "sample.mp4"));
-        }
-
         private static AssetLibrary LibraryWithIntro(string name, out string path)
         {
             string root = TestFiles.TempRoot();
             Directory.CreateDirectory(Path.Combine(root, "intros"));
             path = Path.Combine(root, "intros", name);
-            File.Copy(Sample(), path);
+            File.Copy(TestFiles.SampleVideo, path);
             return new AssetLibrary(root);
         }
 
         // The sample with one field of its stts box overwritten; offset counts from the box type.
         private static string SampleWithStts(int offset, uint value)
         {
-            byte[] bytes = File.ReadAllBytes(Sample());
+            byte[] bytes = File.ReadAllBytes(TestFiles.SampleVideo);
             int at = -1;
             for (int i = 0; i + 4 <= bytes.Length && at < 0; i++)
                 if (bytes[i] == 's' && bytes[i + 1] == 't' && bytes[i + 2] == 't' && bytes[i + 3] == 's') at = i;
@@ -46,7 +40,7 @@ namespace CodexOverture.Tests
         [Test]
         private static void ReadsTheSampleFrames()
         {
-            VideoFrames frames = Mp4Info.ReadFrames(Sample());
+            VideoFrames frames = Mp4Info.ReadFrames(TestFiles.SampleVideo);
             Assert.Equal(144, frames.Count, "frame count");
             // Chromium reports this frame at 2.8667 s (measured in Edge, the same engine as Codex).
             Assert.True(Math.Abs(frames.StartOf(87) - 86 / 30.0) < 1e-6, "frame 87 starts at 2.8667 s");
@@ -56,7 +50,7 @@ namespace CodexOverture.Tests
         [Test]
         private static void FrameAtPicksTheFrameOnScreen()
         {
-            VideoFrames frames = Mp4Info.ReadFrames(Sample());
+            VideoFrames frames = Mp4Info.ReadFrames(TestFiles.SampleVideo);
             Assert.Equal(85, frames.FrameAt(2.8), "a frame's own start");
             Assert.Equal(87, frames.FrameAt(2.8834), "between two frames: the earlier one");
             Assert.Equal(1, frames.FrameAt(0), "start");
@@ -66,7 +60,7 @@ namespace CodexOverture.Tests
         [Test]
         private static void SeekTimeLandsInsideTheFrame()
         {
-            VideoFrames frames = Mp4Info.ReadFrames(Sample());
+            VideoFrames frames = Mp4Info.ReadFrames(TestFiles.SampleVideo);
             double seek = frames.SeekTimeOf(85);
             Assert.True(seek > frames.StartOf(85) && seek < frames.StartOf(86), "inside frame 85: " + seek);
             Assert.Equal(85, frames.FrameAt(seek), "round trip");
@@ -120,7 +114,7 @@ namespace CodexOverture.Tests
         {
             string app = TestFiles.TempRoot();
             Directory.CreateDirectory(Path.Combine(app, "data", "intros"));
-            File.Copy(Sample(), Path.Combine(app, "data", "intros", "hi.mp4"));
+            File.Copy(TestFiles.SampleVideo, Path.Combine(app, "data", "intros", "hi.mp4"));
             File.WriteAllText(Path.Combine(app, "data", "intros", "hi.loop.json"), "{\"loopStart\":2.8}");
             AssetLibrary library = AssetLibrary.OpenData(app);
             Assert.Equal(85, library.LoopFrame("intros/hi.mp4"), "2.8 s is frame 85");
@@ -132,47 +126,20 @@ namespace CodexOverture.Tests
         {
             string a;
             AssetLibrary library = LibraryWithIntro("a.mp4", out a);
-            var page = new LoopPage();
+            var page = new FakePage();
             var menu = new MenuController(library, page, () => IntPtr.Zero);
-            Run(menu, new Dictionary<string, object> { { "type", "loop" }, { "id", "intros/a.mp4" }, { "frame", 30.0 } });
+            TestFiles.Run(menu, new Dictionary<string, object> { { "type", "loop" }, { "id", "intros/a.mp4" }, { "frame", 30.0 } });
             Assert.Equal(30, library.LoopFrame("intros/a.mp4"), "saved");
             Assert.True(page.State == null, "no state push on success");
-            Run(menu, new Dictionary<string, object> { { "type", "video" }, { "id", "intros/a.mp4" }, { "kind", "intro" } });
+            TestFiles.Run(menu, new Dictionary<string, object> { { "type", "video" }, { "id", "intros/a.mp4" }, { "kind", "intro" } });
             Assert.Equal("intros/a.mp4|a.mp4", page.LoopVideo, "video sent");
-            Run(menu, new Dictionary<string, object> { { "type", "video" }, { "id", "intros/gone.mp4" }, { "kind", "intro" } });
+            TestFiles.Run(menu, new Dictionary<string, object> { { "type", "video" }, { "id", "intros/gone.mp4" }, { "kind", "intro" } });
             Assert.Equal("intros/gone.mp4|none", page.LoopVideo, "a missing video is answered with none");
             Assert.True(page.State == null, "no notice for a missing preview video");
             var state = MenuController.BuildState(library, library.Load(), "");
             var intro = (IDictionary<string, object>)((object[])state["intros"])[0];
             Assert.Equal(144, (int)intro["frames"], "frames in state");
             Assert.Equal(30, (int)intro["loop"], "loop in state");
-        }
-
-        private static void Run(MenuController menu, Dictionary<string, object> message)
-        {
-            if (!menu.HandleAsync(message).Wait(10000)) throw new Exception("menu request did not finish");
-        }
-
-        private sealed class LoopPage : ISkinPage
-        {
-            internal object State;
-            internal string LoopVideo;
-
-            public Task ApplySkinAsync(Preferences preferences, bool evaluateNow) { return Task.FromResult(0); }
-
-            public Task SendMenuStateAsync(object state)
-            {
-                State = state;
-                return Task.FromResult(0);
-            }
-
-            public Task SendPreviewAsync(string id, string dataUrl) { return Task.FromResult(0); }
-
-            public Task SendVideoAsync(string id, string videoPath)
-            {
-                LoopVideo = id + "|" + (videoPath == null ? "none" : Path.GetFileName(videoPath));
-                return Task.FromResult(0);
-            }
         }
     }
 }

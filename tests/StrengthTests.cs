@@ -6,14 +6,6 @@ namespace CodexOverture.Tests
 {
     internal static class StrengthTests
     {
-        private static AssetLibrary LibraryWith(params string[] names)
-        {
-            string root = TestFiles.TempRoot();
-            Directory.CreateDirectory(Path.Combine(root, "backgrounds"));
-            foreach (string name in names) TestFiles.WritePng(Path.Combine(root, "backgrounds", name), 8, 8);
-            return new AssetLibrary(root);
-        }
-
         private static void SetStrength(AssetLibrary library, string id, double value)
         {
             Preferences preferences = library.Load();
@@ -24,7 +16,7 @@ namespace CodexOverture.Tests
         [Test]
         private static void EachBackgroundKeepsItsOwnStrength()
         {
-            AssetLibrary library = LibraryWith("sea.png", "sky.png");
+            AssetLibrary library = TestFiles.Backgrounds("sea.png", "sky.png");
             SetStrength(library, "backgrounds/sea.png", 0.2);
             SetStrength(library, "backgrounds/sky.png", 0.9);
             Preferences preferences = library.Load();
@@ -37,14 +29,14 @@ namespace CodexOverture.Tests
         [Test]
         private static void NewBackgroundsStartAtTheDefault()
         {
-            AssetLibrary library = LibraryWith("sea.png");
+            AssetLibrary library = TestFiles.Backgrounds("sea.png");
             Assert.Equal(Preferences.DefaultStrength, library.Load().StrengthOf("backgrounds/sea.png"), "default");
         }
 
         [Test]
         private static void TheOldSharedStrengthBecomesEachBackgroundsOwn()
         {
-            AssetLibrary library = LibraryWith("sea.png", "sky.png");
+            AssetLibrary library = TestFiles.Backgrounds("sea.png", "sky.png");
             File.WriteAllText(Path.Combine(library.Root, "settings.json"), "{\"background\":\"backgrounds/sea.png\",\"strength\":0.63}");
             Preferences preferences = library.Load();
             Assert.Equal(0.63, preferences.StrengthOf("backgrounds/sea.png"), "sea");
@@ -59,7 +51,7 @@ namespace CodexOverture.Tests
         [Test]
         private static void StrengthsAreClamped()
         {
-            AssetLibrary library = LibraryWith("sea.png");
+            AssetLibrary library = TestFiles.Backgrounds("sea.png");
             SetStrength(library, "backgrounds/sea.png", 1.7);
             Assert.Equal(1.0, library.Load().StrengthOf("backgrounds/sea.png"), "upper");
             SetStrength(library, "backgrounds/sea.png", -2);
@@ -69,7 +61,7 @@ namespace CodexOverture.Tests
         [Test]
         private static void RenameAndDeleteCarryTheStrength()
         {
-            AssetLibrary library = LibraryWith("sea.png", "sky.png");
+            AssetLibrary library = TestFiles.Backgrounds("sea.png", "sky.png");
             SetStrength(library, "backgrounds/sea.png", 0.3);
             library.Rename("backgrounds/sea.png", "海", false);
             Assert.Equal(0.3, library.Load().StrengthOf("backgrounds/海.png"), "follows the rename");
@@ -81,7 +73,7 @@ namespace CodexOverture.Tests
         [Test]
         private static void TheMenuShowsEachBackgroundsStrength()
         {
-            AssetLibrary library = LibraryWith("sea.png", "sky.png");
+            AssetLibrary library = TestFiles.Backgrounds("sea.png", "sky.png");
             SetStrength(library, "backgrounds/sky.png", 0.8);
             var items = (object[])MenuController.BuildState(library, library.Load(), "")["backgrounds"];
             var byName = new Dictionary<string, double>();

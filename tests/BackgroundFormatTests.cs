@@ -27,7 +27,7 @@ namespace CodexOverture.Tests
 
         private static string CopyDefaultVideo(string name)
         {
-            string source = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "fixtures", "sample.mp4"));
+            string source = TestFiles.SampleVideo;
             string path = Source(name);
             File.Copy(source, path);
             return path;

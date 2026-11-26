@@ -34,44 +34,13 @@ namespace CodexOverture.Tests
         [Test]
         private static void MenuChangesTheLayoutAndReappliesTheSkin()
         {
-            string root = TestFiles.TempRoot();
-            Directory.CreateDirectory(Path.Combine(root, "backgrounds"));
-            TestFiles.WritePng(Path.Combine(root, "backgrounds", "sea.png"), 8, 8);
-            var library = new AssetLibrary(root);
-            var page = new RecordingPage();
+            AssetLibrary library = TestFiles.Backgrounds("sea.png");
+            var page = new FakePage();
             var menu = new MenuController(library, page, () => System.IntPtr.Zero);
-            menu.HandleAsync(new Dictionary<string, object> { { "type", "layout" }, { "value", "window" } }).Wait(5000);
+            TestFiles.Run(menu, new Dictionary<string, object> { { "type", "layout" }, { "value", "window" } });
             Assert.Equal(Preferences.WindowLayout, library.Load().Layout, "saved");
-            Assert.Equal("window|True", page.Last, "skin re-applied now with the new layout");
+            Assert.Equal("window|True", page.LastApplied.Layout + "|" + page.LastEvaluateNow, "skin re-applied now with the new layout");
             Assert.Equal("window", (string)page.State["layout"], "menu state");
-        }
-
-        private sealed class RecordingPage : ISkinPage
-        {
-            internal string Last;
-            internal IDictionary<string, object> State;
-
-            public System.Threading.Tasks.Task ApplySkinAsync(Preferences preferences, bool evaluateNow)
-            {
-                Last = preferences.Layout + "|" + evaluateNow;
-                return System.Threading.Tasks.Task.FromResult(0);
-            }
-
-            public System.Threading.Tasks.Task SendMenuStateAsync(object state)
-            {
-                State = (IDictionary<string, object>)state;
-                return System.Threading.Tasks.Task.FromResult(0);
-            }
-
-            public System.Threading.Tasks.Task SendPreviewAsync(string id, string dataUrl)
-            {
-                return System.Threading.Tasks.Task.FromResult(0);
-            }
-
-            public System.Threading.Tasks.Task SendVideoAsync(string id, string videoPath)
-            {
-                return System.Threading.Tasks.Task.FromResult(0);
-            }
         }
     }
 }

@@ -47,7 +47,7 @@ namespace CodexOverture.Tests
         [Test]
         private static void ReadsTheSampleVideo()
         {
-            string sample = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "fixtures", "sample.mp4"));
+            string sample = TestFiles.SampleVideo;
             double seconds = Mp4Info.ReadDurationSeconds(sample).Value;
             Assert.True(seconds > 1 && seconds < 30, "sample is a short clip: " + seconds);
         }
