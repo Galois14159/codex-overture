@@ -101,6 +101,20 @@ namespace CodexOverture.Tests
         }
 
         [Test]
+        private static void AnOversizedBackgroundCopiedInByHandCannotBeChosen()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            string big = Path.Combine(library.Root, "backgrounds", "huge.jpg");
+            using (var file = new FileStream(big, FileMode.CreateNew)) file.SetLength(AssetLibrary.MaxMediaBytes + 1);
+            var page = new FakePage();
+            Run(new MenuController(library, page, () => IntPtr.Zero), Message("select-background", "id", "backgrounds/huge.jpg"));
+            Assert.True(library.Load().Background == null, "not saved as the background");
+            Assert.Equal(0, page.Calls.Count, "nothing sent into the page");
+            Assert.True(((string)page.State["message"]).Contains("128 MB"), "the menu says why");
+        }
+
+        [Test]
         private static void ChoosingAnIntroSavesWithoutANotice()
         {
             string id;

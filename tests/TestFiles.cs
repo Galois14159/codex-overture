@@ -7,9 +7,12 @@ namespace CodexOverture.Tests
 {
     internal static class TestFiles
     {
+        // Removed by TestRunner when the run ends.
+        internal static readonly string Parent = Path.Combine(Path.GetTempPath(), "overture-tests");
+
         internal static string TempRoot()
         {
-            string root = Path.Combine(Path.GetTempPath(), "overture-tests", Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(Parent, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             return root;
         }

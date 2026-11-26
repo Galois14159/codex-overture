@@ -58,6 +58,13 @@ namespace CodexOverture
         private async Task ApplySkinNowAsync(Preferences preferences, bool evaluateNow)
         {
             string path = library.Resolve(preferences.Background, false);
+            // An oversized file selected before this check existed shows Codex's own look; the
+            // skin and the menu still go in, so another background can be picked.
+            if (path != null && AssetLibrary.TooBig(path))
+            {
+                Log.Write("background over the size limit, not shown: " + path);
+                path = null;
+            }
             // The file itself is too big for a registered script: it is sent once into the page,
             // unchanged, and the script refers to it by key. After a reload skin.js asks again.
             string key = null;
@@ -66,8 +73,18 @@ namespace CodexOverture
                 key = IntroTransfer.WallpaperKey(preferences.Background, path);
                 if (evaluateNow) await IntroTransfer.EnsureWallpaperAsync(cdp, path, key);
             }
+            // A big file takes seconds to send. The strength or layout saved meanwhile (the slider
+            // may be dragged during it) wins; a different background has its own update queued.
+            Preferences latest = library.Load();
+            double strength = preferences.Strength;
+            string layout = preferences.Layout;
+            if (string.Equals(latest.Background, preferences.Background, StringComparison.OrdinalIgnoreCase))
+            {
+                strength = latest.Strength;
+                layout = latest.Layout;
+            }
             bool video = path != null && AssetLibrary.IsVideo(path);
-            Dictionary<string, object> config = PageScripts.SkinConfig(key, video, preferences.Strength, preferences.Layout,
+            Dictionary<string, object> config = PageScripts.SkinConfig(key, video, strength, layout,
                 video ? Mp4Info.VideoEnd(path) : 0);
             skinScriptId = await InstallAsync(skinScriptId, PageScripts.Build("skin.js", config), evaluateNow);
         }

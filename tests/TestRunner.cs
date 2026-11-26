@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 
@@ -60,6 +61,10 @@ namespace CodexOverture.Tests
                 }
             }
             Console.WriteLine(passed + " passed, " + failed + " failed");
+            // Several tests write files over the 128 MB limit; nothing is kept between runs.
+            try { Directory.Delete(TestFiles.Parent, true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             return failed == 0 && passed > 0 ? 0 : 1;
         }
     }

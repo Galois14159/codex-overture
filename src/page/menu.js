@@ -481,6 +481,8 @@
 
   function showFrame(item, frame, anchor) {
     if (!item || !frame) { hideFrame(); return; }
+    // Codex cannot play this intro either: no frame to show, rather than a lasting 「载入中」.
+    if (videoFailed[item.id]) { hideFrame(); return; }
     looped = { item: item, frame: frame, anchor: anchor };
     var url = videoUrls[item.id];
     if (!url) {
@@ -517,6 +519,11 @@
     videoWanted = null;
   }
 
+  frameVideo.addEventListener('error', function () {
+    if (!frameVideo.getAttribute('src') || frameVideoId === null) return;
+    videoFailed[frameVideoId] = true;
+    hideFrame();
+  });
   frameVideo.addEventListener('loadeddata', function () {
     frameBubble.classList.add('loaded');
     if (looped && looped.item.id === frameVideoId) {
@@ -551,7 +558,9 @@
     clearTimeout(confirmTimer);
     confirmTimer = setTimeout(function () {
       if (confirmId !== id) return;
-      var typing = panelShadow.activeElement && panelShadow.activeElement.tagName === 'INPUT';
+      // Text being typed (a rename or a frame number); a focused slider does not count.
+      var field = panelShadow.activeElement;
+      var typing = field && field.tagName === 'INPUT' && field.type !== 'range';
       if (editingId !== null || typing || (drag && drag.active)) { expireConfirm(id, 500); return; }
       confirmId = null;
       render();

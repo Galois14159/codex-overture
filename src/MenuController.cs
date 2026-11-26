@@ -108,9 +108,17 @@ namespace CodexOverture
                     case "select-background":
                     {
                         string id = Json.Str(message, "id");
-                        if (id != null && library.Resolve(id, false) == null)
+                        string path = id == null ? null : library.Resolve(id, false);
+                        if (id != null && path == null)
                         {
                             notice = "找不到这张背景图。";
+                            break;
+                        }
+                        // Only imports check the size; a file copied into the folder by hand is
+                        // listed too, and could not be sent into the page.
+                        if (path != null && AssetLibrary.TooBig(path))
+                        {
+                            notice = "这个背景超过 128 MB，用不了。";
                             break;
                         }
                         preferences.Background = id;
@@ -143,9 +151,15 @@ namespace CodexOverture
                     case "select-intro":
                     {
                         string id = Json.Str(message, "id");
-                        if (id != null && library.Resolve(id, true) == null)
+                        string path = id == null ? null : library.Resolve(id, true);
+                        if (id != null && path == null)
                         {
                             notice = "找不到这个开场动画。";
+                            break;
+                        }
+                        if (path != null && AssetLibrary.TooBig(path))
+                        {
+                            notice = "这个开场动画超过 128 MB，用不了。";
                             break;
                         }
                         preferences.Intro = id;

@@ -113,6 +113,14 @@ namespace CodexOverture
         internal const long MaxMediaBytes = 128L * 1024 * 1024;
         internal const int MaxVideoSeconds = 30;
 
+        // Imports refuse such files; one copied into data by hand is still listed.
+        internal static bool TooBig(string path)
+        {
+            try { return new FileInfo(path).Length > MaxMediaBytes; }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
         private const string LegacyLoopExtension = ".loop.json";
 
         // Settings hold a dictionary of loop frames; the simple format writes it as a plain
