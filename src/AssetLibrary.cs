@@ -309,16 +309,25 @@ namespace CodexOverture
                     stream.Flush(true);
                 }
 
-                try
+                // Like Load, a moment's wait for antivirus or a sync client holding settings.json:
+                // a rename or delete has already moved the file by the time it saves.
+                for (int attempt = 1; ; attempt++)
                 {
-                    File.Move(stagedPath, settingsPath);
-                }
-                catch (IOException)
-                {
-                    if (!File.Exists(settingsPath))
-                        throw;
-
-                    File.Replace(stagedPath, settingsPath, null);
+                    try
+                    {
+                        if (File.Exists(settingsPath)) File.Replace(stagedPath, settingsPath, null);
+                        else File.Move(stagedPath, settingsPath);
+                        break;
+                    }
+                    catch (IOException)
+                    {
+                        if (attempt == 3) throw;
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        if (attempt == 3) throw;
+                    }
+                    Thread.Sleep(100);
                 }
             }
             finally

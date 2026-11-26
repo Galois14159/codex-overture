@@ -53,6 +53,8 @@ const steps = [
     ['row:background:backgrounds/b.png', '已导入']],
   ['删除 moves the focus to 确认删除', row('backgrounds/a.png') + '.querySelector(".tool.danger").click(); ' + focusKey,
     'confirm:background:backgrounds/a.png'],
+  ['a double click on 确认删除 sends one delete', 'const c = R.querySelector(".confirm"); c.click(); c.click(); ' +
+    'return window.sent.filter(m => m.type === "delete-background").length;', 1],
   ['a rename keeps its text across a host state', 'window.__overture.menu.setState(' + S(state) + '); ' +
     row('backgrounds/a.png') + '.querySelector(".tool:not(.danger)").click(); ' + TICK +
     'const i = R.querySelector(".rename"); i.value = "zz"; i.dispatchEvent(new Event("input")); ' +
@@ -71,7 +73,10 @@ const steps = [
   ['with 无 the loop start cannot be typed in', 'R.querySelector(\'[data-focus="segment:intro"]\').click(); ' +
     'return R.querySelector(".frame-input").disabled;', true],
   ['Escape closes the menu', 'R.querySelector(".panel").dispatchEvent(new KeyboardEvent("keydown", ' +
-    '{ key: "Escape", bubbles: true })); await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true]
+    '{ key: "Escape", bubbles: true })); await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true],
+  ['Escape right after a mouse open closes it', 'const t = ' + TRIGGER + '; t.click(); t.focus(); ' +
+    't.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true })); ' +
+    'await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true]
 ];
 
 (async () => {

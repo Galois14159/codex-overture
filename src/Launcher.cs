@@ -135,7 +135,7 @@ namespace CodexOverture
             string remembered = targetId;
             while (clock.Elapsed < PageTimeout)
             {
-                PageTarget target = await Task.Run(() => CodexApp.FindAppPage(500, remembered));
+                PageTarget target = await Task.Run(() => CodexApp.FindAppPage(500, remembered, true));
                 if (target != null) return target;
                 await Task.Delay(100);
             }

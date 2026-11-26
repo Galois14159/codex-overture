@@ -69,9 +69,9 @@ namespace CodexOverture
             }
         }
 
-        internal static PageTarget FindAppPage(int timeoutMs, string preferredId)
+        internal static PageTarget FindAppPage(int timeoutMs, string preferredId, bool mainOnly = false)
         {
-            try { return CdpTargets.SelectAppPage(CdpTargets.FetchList(CdpPort, timeoutMs), CdpPort, preferredId); }
+            try { return CdpTargets.SelectAppPage(CdpTargets.FetchList(CdpPort, timeoutMs), CdpPort, preferredId, mainOnly); }
             catch (WebException) { return null; }
             catch (IOException) { return null; }
         }

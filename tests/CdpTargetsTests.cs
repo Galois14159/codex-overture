@@ -29,6 +29,17 @@ namespace CodexOverture.Tests
         }
 
         [Test]
+        private static void TheLauncherWaitsForTheMainWindowPage()
+        {
+            const string overlayOnly = @"[
+ {""id"":""OVERLAY"",""type"":""page"",""url"":""app://-/index.html?initialRoute=%2Favatar-overlay"",""webSocketDebuggerUrl"":""ws://127.0.0.1:9347/devtools/page/OVERLAY""}
+]";
+            Assert.True(CdpTargets.SelectAppPage(overlayOnly, 9347, null, true) == null, "no attach to the overlay");
+            Assert.Equal("OVERLAY", CdpTargets.SelectAppPage(overlayOnly, 9347, null).Id, "still counts as Codex with CDP");
+            Assert.True(CdpTargets.SelectAppPage(overlayOnly, 9347, "OVERLAY", true) == null, "not even when remembered");
+        }
+
+        [Test]
         private static void PrefersTheRememberedTarget()
         {
             Assert.Equal("OTHER", CdpTargets.SelectAppPage(List, 9347, "OTHER").Id, "id");

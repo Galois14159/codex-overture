@@ -36,7 +36,9 @@ namespace CodexOverture
 
         // Only app:// pages served on our loopback port count as Codex. The remembered id
         // keeps a reconnect on the same window; otherwise the main window's page wins.
-        internal static PageTarget SelectAppPage(string listJson, int port, string preferredId)
+        // mainOnly leaves out the auxiliary windows: attaching to one (the overlay can be listed
+        // before the main window at startup) would keep the skin off the main window for good.
+        internal static PageTarget SelectAppPage(string listJson, int port, string preferredId, bool mainOnly = false)
         {
             object[] items;
             try { items = Json.Read(listJson) as object[]; }
@@ -58,8 +60,11 @@ namespace CodexOverture
             }
             if (pages.Count == 0) return null;
             // Auxiliary windows (the avatar overlay) load the same page with an initialRoute query.
+            Func<PageTarget, bool> main = page => page.Url.IndexOf("initialRoute=", StringComparison.OrdinalIgnoreCase) < 0;
+            if (mainOnly) pages = pages.Where(main).ToList();
+            if (pages.Count == 0) return null;
             return pages.FirstOrDefault(page => page.Id == preferredId)
-                ?? pages.FirstOrDefault(page => page.Url.IndexOf("initialRoute=", StringComparison.OrdinalIgnoreCase) < 0)
+                ?? pages.FirstOrDefault(main)
                 ?? pages[0];
         }
     }

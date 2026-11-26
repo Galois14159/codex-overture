@@ -561,11 +561,14 @@
       // Text being typed (a rename or a frame number); a focused slider does not count.
       var field = panelShadow.activeElement;
       var typing = field && field.tagName === 'INPUT' && field.type !== 'range';
-      if (editingId !== null || typing || (drag && drag.active)) { expireConfirm(id, 500); return; }
+      // A slider being dragged: a re-render would end the drag before its change is sent.
+      if (editingId !== null || typing || pointerHeld || (drag && drag.active)) { expireConfirm(id, 500); return; }
       confirmId = null;
       render();
     }, delay);
   }
+
+  var pointerHeld = false;
 
   function dropConfirm() {
     confirmId = null;
@@ -604,6 +607,9 @@
     // re-render took away was not the user's doing: its replacement carries on.
     input.addEventListener('blur', function () {
       if (!input.isConnected) { done = true; return; }
+      // Another window took the focus (say, to copy a name): the field waits, and gets the
+      // focus back with the window.
+      if (!document.hasFocus()) return;
       finish(true);
     });
     setTimeout(function () {
@@ -655,6 +661,8 @@
         confirm.type = 'button';
         confirm.addEventListener('click', function (event) {
           event.stopPropagation();
+          // A double click or a repeated Enter would ask again for a file already gone.
+          confirm.disabled = true;
           confirmId = null;
           clearTimeout(confirmTimer);
           send('delete-' + kind, { id: id });
@@ -1054,7 +1062,10 @@
     keys.push(key.replace(/^(rename|delete|confirm):/, 'row:'));
     for (var i = 0; i < keys.length; i++) {
       var target = scroller.querySelector('[data-focus="' + window.CSS.escape(keys[i]) + '"]');
-      if (target && !target.disabled) { target.focus({ preventScroll: true }); return; }
+      if (!target || target.disabled) continue;
+      target.focus({ preventScroll: true });
+      // Hidden ones (a row's tools off hover) do not take it; the next key is tried.
+      if (panelShadow.activeElement === target) return;
     }
     focusSelected();
   }
@@ -1144,6 +1155,12 @@
     if (open && event.detail === 0) focusSelected();
   });
   // Escape closes the menu, back to the button; Tab out of it closes it too.
+  trigger.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || !menuOpen()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+  });
   panel.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape' || drag) return;
     event.preventDefault();
@@ -1161,6 +1178,11 @@
     if (!panel.hidden && path.indexOf(host) < 0 && path.indexOf(panelHost) < 0) setOpen(false);
   }
   document.addEventListener('pointerdown', onOutside, true);
+  function onPointerDown(event) { pointerHeld = event.composedPath().indexOf(panelHost) >= 0; }
+  function onPointerUp() { pointerHeld = false; }
+  document.addEventListener('pointerdown', onPointerDown, true);
+  document.addEventListener('pointerup', onPointerUp, true);
+  document.addEventListener('pointercancel', onPointerUp, true);
 
   // Returns the gear's slot in the rail column: our button goes right above it.
   function findAnchor() {
@@ -1240,6 +1262,9 @@
       releaseVideos();
       window.removeEventListener('resize', place);
       document.removeEventListener('pointerdown', onOutside, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('pointerup', onPointerUp, true);
+      document.removeEventListener('pointercancel', onPointerUp, true);
       host.remove();
       panelHost.remove();
     }
