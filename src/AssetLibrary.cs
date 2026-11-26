@@ -368,6 +368,7 @@ namespace CodexOverture
                 throw new IOException("素材文件夹必须保存在项目中。");
 
             string stagedPath = TemporaryPath(directory);
+            Asset imported = null;
             try
             {
                 using (var input = File.OpenRead(source))
@@ -389,7 +390,8 @@ namespace CodexOverture
                     try
                     {
                         File.Move(stagedPath, destination);
-                        return new Asset(folder, fileName);
+                        imported = new Asset(folder, fileName);
+                        break;
                     }
                     catch (IOException)
                     {
@@ -402,6 +404,23 @@ namespace CodexOverture
             {
                 File.Delete(stagedPath);
             }
+
+            // A new asset goes last, next to the import row, and the order is written down, so a
+            // later rename does not move anything.
+            Preferences preferences = Load();
+            List<string> order = preferences.OrderOf(video);
+            List<string> shown = Shown(video, preferences);
+            order.Clear();
+            order.AddRange(shown.Where(id => !string.Equals(id, imported.RelativePath, StringComparison.OrdinalIgnoreCase)));
+            order.Add(imported.RelativePath);
+            Save(preferences);
+            return imported;
+        }
+
+        // The ids in the order the menu shows them. Without a saved order that is by name.
+        private List<string> Shown(bool video, Preferences preferences)
+        {
+            return Ordered(video, preferences).Select(asset => asset.RelativePath).ToList();
         }
 
         // Renames an asset in place; an intro's loop config and any cached poster move with it, and a
@@ -434,6 +453,7 @@ namespace CodexOverture
             // Read the selection before moving: afterwards the old name no longer resolves.
             Preferences preferences = Load();
             string selected = video ? preferences.Intro : preferences.Background;
+            List<string> shown = Shown(video, preferences);
             File.Move(path, destination);
             string poster = PosterFor(path);
             if (File.Exists(poster))
@@ -460,7 +480,10 @@ namespace CodexOverture
                 preferences.Loops[renamed.RelativePath] = loop;
                 changed = true;
             }
+            // The list keeps its order: the new name takes the old one's place.
             List<string> order = preferences.OrderOf(video);
+            order.Clear();
+            order.AddRange(shown);
             int place = order.FindIndex(id => string.Equals(id, old, StringComparison.OrdinalIgnoreCase));
             if (place >= 0)
             {

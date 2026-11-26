@@ -37,6 +37,26 @@ namespace CodexOverture.Tests
         }
 
         [Test]
+        private static void RenameKeepsThePlaceEvenWithoutASavedOrder()
+        {
+            AssetLibrary library = LibraryWith("a.png", "b.png", "c.png");
+            library.Rename("backgrounds/a.png", "龙娘", false);
+            Assert.Equal("龙娘,b,c", Names(library), "renamed in place, not re-sorted by name");
+        }
+
+        [Test]
+        private static void AnImportGoesLastAndStaysThereWhenRenamed()
+        {
+            AssetLibrary library = LibraryWith("b.png", "c.png");
+            string source = Path.Combine(TestFiles.TempRoot(), "a.png");
+            TestFiles.WritePng(source, 8, 8);
+            library.Import(source, false);
+            Assert.Equal("b,c,a", Names(library), "last, next to the import row");
+            library.Rename("backgrounds/a.png", "0", false);
+            Assert.Equal("b,c,0", Names(library), "still last after a rename");
+        }
+
+        [Test]
         private static void RenameKeepsThePlaceAndDeleteDropsIt()
         {
             AssetLibrary library = LibraryWith("a.png", "b.png", "c.png");
