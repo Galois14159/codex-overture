@@ -1216,6 +1216,8 @@
   var closeTimer = 0;
   function setOpen(open) {
     clearTimeout(closeTimer);
+    // Opened from the keyboard, the mouse may still rest on 皮肤 with its tooltip up.
+    hideHint();
     trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (!open) {
       cancelDrag();

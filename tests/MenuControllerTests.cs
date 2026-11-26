@@ -209,6 +209,43 @@ namespace CodexOverture.Tests
         }
 
         [Test]
+        private static void AReimportThatCannotWriteAwayTheOldEntriesIsUndone()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            Preferences preferences = library.Load();
+            preferences.Background = id;
+            preferences.Strengths[id] = 0.9;
+            library.Save(preferences);
+            string source = Path.Combine(TestFiles.TempRoot(), "sea.png");
+            TestFiles.WritePng(source, 8, 8);
+            IOException refused = null;
+            using (HoldForWriting(library))
+            {
+                Run(new MenuController(library, new FakePage(), () => IntPtr.Zero), Message("delete-background", "id", id));
+                try { library.Import(source, false); }
+                catch (IOException error) { refused = error; }
+            }
+            Assert.True(refused != null, "the import says it did not happen");
+            Assert.True(!File.Exists(Path.Combine(library.Root, "backgrounds", "sea.png")), "the new file is not left in");
+            Assert.True(library.Load().Background == null, "nothing is selected");
+            Assert.Equal("文件正被其他程序使用，请稍后再试。", MenuController.Explain(refused), "the notice it gets");
+        }
+
+        [Test]
+        private static void AnImportWithSettingsHeldStillGoesIn()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            library.Save(library.Load());
+            string source = Path.Combine(TestFiles.TempRoot(), "sky.png");
+            TestFiles.WritePng(source, 8, 8);
+            using (HoldForWriting(library))
+                library.Import(source, false);
+            Assert.True(File.Exists(Path.Combine(library.Root, "backgrounds", "sky.png")), "imported");
+        }
+
+        [Test]
         private static void ABusyFirstFrameDoesNotTurnADeleteIntoAnError()
         {
             string root = TestFiles.TempRoot();

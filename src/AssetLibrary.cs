@@ -435,20 +435,41 @@ namespace CodexOverture
             // A new asset goes last, next to the import row, and the order is written down, so a
             // later rename does not move anything. The file is in by now: a locked settings.json
             // only costs the order, not the import.
-            if (before == null) return imported;
+            if (before != null)
+            {
+                try
+                {
+                    Preferences preferences = before;
+                    List<string> order = preferences.OrderOf(video);
+                    List<string> shown = Shown(video, preferences);
+                    order.Clear();
+                    order.AddRange(shown.Where(id => !string.Equals(id, imported.RelativePath, StringComparison.OrdinalIgnoreCase)));
+                    order.Add(imported.RelativePath);
+                    Save(preferences);
+                    return imported;
+                }
+                catch (IOException error) { Log.Write("saving the order after an import failed: " + error.Message); }
+                catch (UnauthorizedAccessException error) { Log.Write("saving the order after an import failed: " + error.Message); }
+            }
+            // Entries a failed delete left in settings.json now match the new file, and the next read
+            // would hand it the deleted file's selection, strength or loop: then the import is undone.
+            if (!Inherits(imported.RelativePath, video)) return imported;
+            File.Delete(Path.Combine(Root, imported.RelativePath));
+            throw new IOException("settings.json is in use; the import was undone.", unchecked((int)0x80070020));
+        }
+
+        // Whether settings.json, read now, holds entries for this id. One that cannot be read may.
+        private bool Inherits(string id, bool video)
+        {
             try
             {
-                Preferences preferences = before;
-                List<string> order = preferences.OrderOf(video);
-                List<string> shown = Shown(video, preferences);
-                order.Clear();
-                order.AddRange(shown.Where(id => !string.Equals(id, imported.RelativePath, StringComparison.OrdinalIgnoreCase)));
-                order.Add(imported.RelativePath);
-                Save(preferences);
+                Preferences preferences = Load();
+                return string.Equals(video ? preferences.Intro : preferences.Background, id, StringComparison.OrdinalIgnoreCase) ||
+                    preferences.Loops.ContainsKey(id) || preferences.Strengths.ContainsKey(id) ||
+                    preferences.OrderOf(video).Contains(id, StringComparer.OrdinalIgnoreCase);
             }
-            catch (IOException error) { Log.Write("saving the order after an import failed: " + error.Message); }
-            catch (UnauthorizedAccessException error) { Log.Write("saving the order after an import failed: " + error.Message); }
-            return imported;
+            catch (IOException) { return true; }
+            catch (UnauthorizedAccessException) { return true; }
         }
 
         // The ids in the order the menu shows them. Without a saved order that is by name.

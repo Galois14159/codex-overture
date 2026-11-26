@@ -47,6 +47,8 @@ const S = s => JSON.stringify(s);
 const withB = Object.assign({}, state, { background: 'backgrounds/b.png' });
 const ROOT = "[...document.querySelectorAll('*')].find(e => e.shadowRoot && e.shadowRoot.querySelector('.panel')).shadowRoot";
 const TRIGGER = "[...document.querySelectorAll('*')].find(e => e.shadowRoot && e.shadowRoot.querySelector('.trigger')).shadowRoot.querySelector('.trigger')";
+// Open and not fading out: a closing panel stays unhidden for 160 ms.
+const OPEN = '(p => !p.hidden && !p.classList.contains("closing"))(R.querySelector(".panel"))';
 const TICK = 'await new Promise(r => setTimeout(r, 30));';
 // Whether an element can be seen: hidden either by display or by being collapsed and transparent.
 const SEEN = 'const seen = e => { const c = getComputedStyle(e); return c.display !== "none" && c.opacity !== "0"; }; ';
@@ -195,12 +197,17 @@ const steps = [
     const renamed = Object.assign({}, state, { backgrounds: [state.backgrounds[0], { id: 'backgrounds/b2.png', name: 'b2', video: false, strength: 0.5 }] });
     return page('window.__overture.menu.setState(' + S(renamed) + '); ' + TICK + focusKey);
   }, 'row:background:backgrounds/b2.png'],
-  ['a notice moves with the panel when the list grows', 'window.__overture.menu.setState(' +
-    S(Object.assign({}, state, { message: '已删除' })) + '); ' +
+  // As in Codex, 皮肤 sits low in the rail, so the panel opens upward and grows toward the notice.
+  ['a notice moves with the panel when the list grows', 'const aside = document.querySelector("aside"); ' +
+    'aside.style.paddingTop = Math.round(innerHeight * 0.75) + "px"; ' +
+    TRIGGER + '.click(); await new Promise(r => setTimeout(r, 250)); ' + TRIGGER + '.click(); ' + TICK +
+    'window.__overture.menu.setState(' + S(Object.assign({}, state, { message: '已删除' })) + '); ' + TICK +
+    'const before = R.querySelector(".panel").getBoundingClientRect().top; ' +
     'window.__overture.menu.setState(' + S(Object.assign({}, state, { backgrounds: state.backgrounds.concat([
       { id: 'backgrounds/c.png', name: 'c', video: false, strength: 0.5 }, { id: 'backgrounds/d.png', name: 'd', video: false, strength: 0.5 }]) })) + '); ' + TICK +
     'const t = R.querySelector(".toast").getBoundingClientRect(), p = R.querySelector(".panel").getBoundingClientRect(); ' +
-    'return t.bottom <= p.top || t.left >= p.right;', true],
+    'aside.style.paddingTop = ""; ' +
+    'return [p.top < before, R.querySelector(".toast").classList.contains("show"), t.bottom <= p.top];', [true, true, true]],
   ['Escape closes the menu', 'R.querySelector(".panel").dispatchEvent(new KeyboardEvent("keydown", ' +
     '{ key: "Escape", bubbles: true })); await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true],
   ['Escape right after a mouse open closes it', async (page, send) => {
@@ -299,7 +306,7 @@ const steps = [
       'R.querySelector(\'[data-focus="segment:background"]\').focus(); return true;');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
-    return page(TICK + 'const t = ' + TRIGGER + '; return [!R.querySelector(".panel").hidden, t.getRootNode().activeElement === t];');
+    return page(TICK + 'const t = ' + TRIGGER + '; return [' + OPEN + ', t.getRootNode().activeElement === t];');
   }, [true, true]],
   ['Tab from 皮肤 after a mouse open goes into the menu', async (page, send) => {
     await page('if (!R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); await new Promise(r => setTimeout(r, 250)); ' +
@@ -308,8 +315,21 @@ const steps = [
     await clickAt(send, box[0], box[1]);
     await enter(send, 'Tab', 9);
     // The intro tab is still the one shown, with 无 selected there.
-    return page(TICK + 'const a = R.activeElement; return [!R.querySelector(".panel").hidden, a ? a.getAttribute("data-focus") : "outside the menu"];');
+    return page(TICK + 'const a = R.activeElement; return [' + OPEN + ', a ? a.getAttribute("data-focus") : "outside the menu"];');
   }, [true, 'row:intro:']],
+  ['the 皮肤 tooltip goes when the keyboard opens the menu under the resting mouse', async (page, send) => {
+    await page('if (!R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); await new Promise(r => setTimeout(r, 250)); return true;');
+    const box = await page('const b = ' + TRIGGER + '.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
+    // From elsewhere: the step before left the mouse on 皮肤.
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box[0], y: box[1] });
+    const shown = await page('await new Promise(r => setTimeout(r, 300)); return R.querySelector(".hint").classList.contains("show");');
+    await page(TRIGGER + '.focus(); return true;');
+    await enter(send, 'Enter', 13);
+    const after = await page(TICK + 'return [' + OPEN + ', R.querySelector(".hint").classList.contains("show")];');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
+    return [shown].concat(after);
+  }, [true, true, false]],
   // The hover clip is only in the page while it plays; a detached one still gets its styles.
   ['a preview video is capped like a thumbnail', 'const v = document.createElement("video"); v.className = "clip solo"; ' +
     'R.querySelector(".preview:not(.frame)").appendChild(v); const c = getComputedStyle(v); const r = [c.maxWidth, c.maxHeight]; v.remove(); ' +
