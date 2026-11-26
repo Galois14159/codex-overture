@@ -219,6 +219,9 @@ namespace CodexOverture
                 foreach (string file in Directory.GetFiles(folder))
                 {
                     if (keep.Contains(Path.GetFileName(file))) continue;
+                    // A poster being written right now; a crashed child's leftovers go later.
+                    if (file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+                        && File.GetLastWriteTimeUtc(file) > DateTime.UtcNow.AddMinutes(-1)) continue;
                     try { File.Delete(file); }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }

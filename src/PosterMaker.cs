@@ -116,10 +116,24 @@ namespace CodexOverture
             bitmap.Render(media);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            string staged = poster + ".tmp";
-            using (FileStream file = File.Create(staged)) encoder.Save(file);
-            if (File.Exists(poster)) File.Delete(poster);
-            File.Move(staged, poster);
+            // A name of its own: two children may render the same video at once (the menu's
+            // thumbnail and an import). Whichever finishes last wins; both frames are the same.
+            string staged = poster + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (FileStream file = File.Create(staged)) encoder.Save(file);
+                if (File.Exists(poster)) File.Replace(staged, poster, null);
+                else File.Move(staged, poster);
+            }
+            catch (IOException)
+            {
+                // Fine if the other child got there first.
+                if (!File.Exists(poster)) throw;
+            }
+            finally
+            {
+                if (File.Exists(staged)) File.Delete(staged);
+            }
             return poster;
         }
     }

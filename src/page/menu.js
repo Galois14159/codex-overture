@@ -409,6 +409,27 @@
     send('video', { id: id, kind: kind });
   }
 
+  // Ids are folder/file names, so a deleted or renamed asset's id can come back for another
+  // file. Whatever was cached for an id that appeared or disappeared is dropped.
+  function assetIds(from) {
+    return (from.backgrounds || []).concat(from.intros || []).map(function (asset) { return asset.id; });
+  }
+
+  function forgetAsset(id) {
+    delete previews[id];
+    delete videoFailed[id];
+    if (!videoUrls[id]) return;
+    if (frameVideoId === id) {
+      frameVideo.removeAttribute('src');
+      frameVideo.load();
+      frameBubble.classList.remove('loaded');
+      frameVideoId = null;
+    }
+    URL.revokeObjectURL(videoUrls[id]);
+    delete videoUrls[id];
+    videoOrder = videoOrder.filter(function (other) { return other !== id; });
+  }
+
   function videoInUse(id) {
     return (looped && looped.item.id === id) || (previewing && previewing.asset.id === id) || frameVideoId === id;
   }
@@ -419,9 +440,10 @@
     var url = window.__overturePreviewVideoUrl;
     window.__overturePreviewVideoUrl = null;
     videoInFlight = null;
-    if (panel.hidden) {
+    if (panel.hidden || assetIds(state).indexOf(id) < 0) {
+      // Closed meanwhile, or the asset was renamed or deleted while its video travelled.
       if (url) URL.revokeObjectURL(url);
-      videoWanted = null;
+      if (panel.hidden) videoWanted = null;
       return;
     }
     if (url) {
@@ -512,8 +534,20 @@
   function askDelete(id) {
     confirmId = id;
     clearTimeout(confirmTimer);
-    confirmTimer = setTimeout(function () { confirmId = null; render(); }, 4000);
+    confirmTimer = setTimeout(function () {
+      // Only while nothing else is being edited: a re-render would take a rename or a typed
+      // loop frame away mid-entry.
+      var typing = panelShadow.activeElement && panelShadow.activeElement.tagName === 'INPUT';
+      if (confirmId !== id || editingId !== null || typing || (drag && drag.active)) return;
+      confirmId = null;
+      render();
+    }, 4000);
     render();
+  }
+
+  function dropConfirm() {
+    confirmId = null;
+    clearTimeout(confirmTimer);
   }
 
   function renameField(asset, kind) {
@@ -556,7 +590,7 @@
       state.intro = id;
     }
     editingId = null;
-    confirmId = null;
+    dropConfirm();
     render();
     send('select-' + kind, { id: id });
   }
@@ -592,7 +626,7 @@
         });
         tools.appendChild(confirm);
       } else {
-        tools.appendChild(iconButton('tool', GLYPHS.pencil, '改名', function () { editingId = id; confirmId = null; render(); }));
+        tools.appendChild(iconButton('tool', GLYPHS.pencil, '改名', function () { editingId = id; dropConfirm(); render(); }));
         tools.appendChild(iconButton('tool danger', GLYPHS.trash, '删除', function () { askDelete(id); }));
       }
       line.appendChild(tools);
@@ -863,6 +897,8 @@
     number.min = '0';
     number.max = String(max);
     number.step = '1';
+    // With 无 selected there is nothing to loop; disabled also keeps Tab out of the fields.
+    range.disabled = number.disabled = max === 0;
     box.appendChild(range);
     box.appendChild(number);
     line.appendChild(box);
@@ -876,6 +912,7 @@
     }
     var saveTimer = 0;
     function set(value) {
+      if (!item) return;
       current = Math.max(0, Math.min(max, Math.round(value) || 0));
       show(current);
       showFrame(item, current, line);
@@ -1083,9 +1120,14 @@
       if (previewing && previewing.asset.id === id) showPreview();
     },
     setState: function (next) {
-      if (next) state = next;
+      if (next) {
+        var before = assetIds(state), after = assetIds(next);
+        before.forEach(function (id) { if (after.indexOf(id) < 0) forgetAsset(id); });
+        after.forEach(function (id) { if (before.indexOf(id) < 0) forgetAsset(id); });
+        state = next;
+      }
       editingId = null;
-      confirmId = null;
+      dropConfirm();
       if (!panel.hidden) {
         matchCodex();
         render();

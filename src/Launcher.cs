@@ -22,6 +22,8 @@ namespace CodexOverture
         private MenuController menu;
         private CoverWindow cover;
         private Process codex;
+        // One reattach loop at a time.
+        private bool reattaching;
         private int codexProcessId;
         private string targetId;
         private TaskCompletionSource<bool> splashReady;
@@ -36,8 +38,12 @@ namespace CodexOverture
         {
             try
             {
-                string intro = coldStart ? library.Resolve(library.Load().Intro, true) : null;
-                string poster = intro == null ? null : PosterMaker.EnsureInChild(intro, TimeSpan.FromSeconds(5), library.PosterFor(intro));
+                // The intro is extra: if its settings or first frame cannot be read, Codex still opens.
+                string intro = null, poster = null;
+                try { if (coldStart) intro = library.Resolve(library.Load().Intro, true); }
+                catch (Exception error) { Log.Write("intro unavailable: " + error.Message); }
+                try { if (intro != null) poster = PosterMaker.EnsureInChild(intro, TimeSpan.FromSeconds(5), library.PosterFor(intro)); }
+                catch (Exception error) { Log.Write("first frame unavailable: " + error.Message); }
                 uint activated;
                 try
                 {
@@ -45,8 +51,9 @@ namespace CodexOverture
                     NativeMethods.AllowSetForegroundWindow(NativeMethods.AsfwAny);
                     activated = CodexApp.Activate(coldStart);
                 }
-                catch (COMException error)
+                catch (Exception error)
                 {
+                    // Marshal.ThrowExceptionForHR maps some failures to other types than COMException.
                     Log.Write("activation failed: " + error.Message);
                     MessageBox.Show("没能打开 Codex：" + error.Message, "Codex Overture", MessageBoxButton.OK, MessageBoxImage.Error);
                     app.Shutdown();
@@ -79,6 +86,9 @@ namespace CodexOverture
             {
                 Log.Write("launch failed: " + error);
                 CloseCover();
+                // Until Codex's exit is watched nothing would end this hidden process, and it
+                // would hold the single-instance lock, so later clicks open Codex without skin.
+                if (codex == null) app.Shutdown();
             }
         }
 
@@ -143,6 +153,15 @@ namespace CodexOverture
             }
             catch (Exception)
             {
+                // Unsubscribe first: disposing closes the socket, and its Disconnected would start
+                // a second reattach loop next to the one that called us.
+                session.Disconnected -= OnDisconnected;
+                session.MessageReceived -= OnPageMessage;
+                if (page == session)
+                {
+                    page = null;
+                    menu = null;
+                }
                 session.Dispose();
                 throw;
             }
@@ -250,25 +269,36 @@ namespace CodexOverture
         {
             if (page != null)
             {
+                page.Disconnected -= OnDisconnected;
+                page.MessageReceived -= OnPageMessage;
                 page.Dispose();
                 page = null;
             }
             menu = null;
-            while (codex != null && !codex.HasExited)
+            if (reattaching) return;
+            reattaching = true;
+            try
             {
-                await Task.Delay(1000);
-                PageTarget target = await WaitForPageAsync();
-                if (target == null) continue;
-                try
+                while (codex != null && !codex.HasExited)
                 {
-                    await AttachAsync(target);
-                    Log.Write("reattached to the Codex page");
-                    return;
+                    await Task.Delay(1000);
+                    PageTarget target = await WaitForPageAsync();
+                    if (target == null) continue;
+                    try
+                    {
+                        await AttachAsync(target);
+                        Log.Write("reattached to the Codex page");
+                        return;
+                    }
+                    catch (Exception error)
+                    {
+                        Log.Write("reattach failed: " + error.Message);
+                    }
                 }
-                catch (Exception error)
-                {
-                    Log.Write("reattach failed: " + error.Message);
-                }
+            }
+            finally
+            {
+                reattaching = false;
             }
         }
 

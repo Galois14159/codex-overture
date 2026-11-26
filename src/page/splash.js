@@ -54,8 +54,20 @@
     event.preventDefault();
     if (event.type === 'keydown' && event.key === 'Escape' && !event.repeat && phase !== 'loading') fade('skipped');
   }
-  var BLOCKED = ['keydown', 'keyup', 'keypress', 'pointerdown', 'mousedown', 'mouseup', 'click', 'wheel', 'contextmenu'];
+  var BLOCKED = ['keydown', 'keyup', 'keypress', 'pointerdown', 'mousedown', 'mouseup', 'click', 'wheel', 'contextmenu', 'drop'];
   BLOCKED.forEach(function (type) { window.addEventListener(type, block, { capture: true, passive: false }); });
+
+  // An input method commits text without key events that can be cancelled, so nothing in the
+  // page may hold the focus while the intro is up. Whatever Codex focused gets it back after.
+  var refocus = null;
+  function keepFocusOut(event) {
+    var target = event.target;
+    if (!target || target === document.body || target === document.documentElement || typeof target.blur !== 'function') return;
+    refocus = target;
+    target.blur();
+  }
+  if (document.activeElement) keepFocusOut({ target: document.activeElement });
+  window.addEventListener('focusin', keepFocusOut, true);
 
   function composerReady() {
     var editor = document.querySelector('.ProseMirror[contenteditable="true"]');
@@ -77,6 +89,10 @@
     clearTimeout(failsafe);
     clearTimeout(cap);
     BLOCKED.forEach(function (type) { window.removeEventListener(type, block, { capture: true }); });
+    window.removeEventListener('focusin', keepFocusOut, true);
+    if (refocus && refocus.isConnected) {
+      try { refocus.focus({ preventScroll: true }); } catch (e) {}
+    }
     if (looper) looper.stop();
     [video, spare].forEach(function (element) {
       if (!element) return;
