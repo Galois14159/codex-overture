@@ -127,6 +127,26 @@ namespace CodexOverture
             return window != IntPtr.Zero && owner == (uint)processId && IsMainWindow(window);
         }
 
+        // Codex can be on top, in plain view, without having the keyboard focus (Windows may refuse
+        // to hand it over). Sample a few points of its window: if any shows Codex, it is seen.
+        // Click-through windows, like our cover, are skipped by WindowFromPoint.
+        internal static bool IsInFront(int processId)
+        {
+            IntPtr main = FindMainWindow(processId);
+            NativeMethods.Rect area;
+            if (main == IntPtr.Zero || NativeMethods.IsIconic(main)
+                || NativeMethods.DwmGetWindowAttribute(main, NativeMethods.DwmaExtendedFrameBounds, out area,
+                    Marshal.SizeOf(typeof(NativeMethods.Rect))) != 0)
+                return false;
+            int width = area.Right - area.Left, height = area.Bottom - area.Top;
+            foreach (double[] at in new[] { new[] { .5, .5 }, new[] { .25, .25 }, new[] { .75, .25 }, new[] { .25, .75 }, new[] { .75, .75 } })
+            {
+                var point = new NativeMethods.Point { X = area.Left + (int)(width * at[0]), Y = area.Top + (int)(height * at[1]) };
+                if (NativeMethods.GetAncestor(NativeMethods.WindowFromPoint(point), NativeMethods.GaRoot) == main) return true;
+            }
+            return false;
+        }
+
         private static bool IsMainWindow(IntPtr window)
         {
             if (!NativeMethods.IsWindowVisible(window) || NativeMethods.GetWindow(window, NativeMethods.GwOwner) != IntPtr.Zero)

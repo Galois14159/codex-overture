@@ -163,8 +163,8 @@ namespace CodexOverture
                     failure = "the intro did not start: " + Json.Write(started);
                 else if (!await CompletesWithin(splashReady.Task, SplashReadyTimeout))
                     failure = "the first frame was not ready";
-                else if (!await WaitForegroundAsync())
-                    failure = "Codex stayed in the background";
+                else if (!await WaitUntilSeenAsync())
+                    failure = "Codex stayed behind other windows";
                 else
                 {
                     if (cover != null)
@@ -198,12 +198,17 @@ namespace CodexOverture
             }
         }
 
-        private async Task<bool> WaitForegroundAsync()
+        // The intro waits until Codex can be seen, so it never plays behind other windows.
+        private async Task<bool> WaitUntilSeenAsync()
         {
             var clock = Stopwatch.StartNew();
             while (clock.Elapsed < ForegroundTimeout)
             {
-                if (CodexApp.IsForeground(codexProcessId)) return true;
+                if (CodexApp.IsForeground(codexProcessId) || CodexApp.IsInFront(codexProcessId))
+                {
+                    if (clock.ElapsedMilliseconds > 500) Log.Write("Codex came into view after " + clock.ElapsedMilliseconds + " ms");
+                    return true;
+                }
                 await Task.Delay(50);
             }
             return false;

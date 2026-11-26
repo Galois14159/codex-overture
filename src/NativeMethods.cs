@@ -77,6 +77,17 @@ namespace CodexOverture
         [DllImport("user32.dll")]
         internal static extern bool AllowSetForegroundWindow(int processId);
 
+        internal const uint GaRoot = 2;
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr WindowFromPoint(Point point);
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr GetAncestor(IntPtr window, uint flags);
+
+        [DllImport("user32.dll")]
+        internal static extern bool IsIconic(IntPtr window);
+
         [DllImport("user32.dll")]
         internal static extern bool GetClientRect(IntPtr window, out Rect rect);
 
