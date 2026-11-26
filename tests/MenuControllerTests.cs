@@ -147,6 +147,48 @@ namespace CodexOverture.Tests
             Assert.Equal(1, ((object[])page.State["backgrounds"]).Length, "the list still comes from the folder");
         }
 
+        // Read sharing only: Load works, Save cannot replace the file.
+        private static FileStream HoldForWriting(AssetLibrary library)
+        {
+            return new FileStream(Path.Combine(library.Root, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.Read);
+        }
+
+        [Test]
+        private static void ARenameWhoseSettingsCannotBeSavedIsUndone()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            Preferences preferences = library.Load();
+            preferences.Background = id;
+            preferences.Strengths[id] = 0.8;
+            library.Save(preferences);
+            var page = new FakePage();
+            using (HoldForWriting(library))
+                Run(new MenuController(library, page, () => IntPtr.Zero),
+                    new Dictionary<string, object> { { "type", "rename-background" }, { "id", id }, { "name", "海" } });
+            Assert.True(File.Exists(Path.Combine(library.Root, "backgrounds", "sea.png")), "file back under its old name");
+            Assert.True(!File.Exists(Path.Combine(library.Root, "backgrounds", "海.png")), "no file under the new name");
+            Assert.Equal(id, library.Load().Background, "still selected");
+            Assert.Equal(0.8, library.Load().StrengthOf(id), "strength kept");
+            Assert.True(((string)page.State["message"]).Length > 0 && !((string)page.State["message"]).StartsWith("已改名", StringComparison.Ordinal), "not reported as done");
+        }
+
+        [Test]
+        private static void ADeleteWhoseSettingsCannotBeSavedSaysDeleted()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            Preferences preferences = library.Load();
+            preferences.Background = id;
+            library.Save(preferences);
+            var page = new FakePage();
+            using (HoldForWriting(library))
+                Run(new MenuController(library, page, () => IntPtr.Zero), Message("delete-background", "id", id));
+            Assert.True(((string)page.State["message"]).StartsWith("已删除「sea」。", StringComparison.Ordinal), "deleted is said");
+            Assert.True(page.Calls.Count > 0, "the background was taken off the page");
+            Assert.True(library.Load().Background == null, "no longer selected");
+        }
+
         [Test]
         private static void ABusyFirstFrameDoesNotTurnADeleteIntoAnError()
         {

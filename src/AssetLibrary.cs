@@ -530,7 +530,24 @@ namespace CodexOverture
                 preferences.Strengths[renamed.RelativePath] = strength;
                 changed = true;
             }
-            if (changed) Save(preferences);
+            if (changed)
+            {
+                try { Save(preferences); }
+                catch (Exception)
+                {
+                    // The settings still name the old file: put it back, so nothing tied to it is
+                    // lost and the user can simply try again.
+                    try
+                    {
+                        File.Move(destination, path);
+                        string movedPoster = PosterFor(destination);
+                        if (File.Exists(movedPoster) && !File.Exists(poster)) File.Move(movedPoster, poster);
+                    }
+                    catch (IOException error) { Log.Write("putting " + fileName + " back failed: " + error.Message); }
+                    catch (UnauthorizedAccessException error) { Log.Write("putting " + fileName + " back failed: " + error.Message); }
+                    throw;
+                }
+            }
             return renamed;
         }
 
@@ -552,9 +569,15 @@ namespace CodexOverture
             catch (UnauthorizedAccessException error) { Log.Write("deleting the poster of " + path + " failed: " + error.Message); }
             // Saving drops the selection, loop, strength and order entries, since the file no longer resolves.
             string id = Folder(video) + "/" + Path.GetFileName(path);
+            // The file is gone either way. An entry left in a settings file that cannot be written now
+            // is dropped by Normalize on the next read, so this is not worth failing the delete for.
             if (string.Equals(selected, id, StringComparison.OrdinalIgnoreCase) || preferences.Loops.ContainsKey(id) ||
                 preferences.Strengths.ContainsKey(id) || preferences.OrderOf(video).Contains(id, StringComparer.OrdinalIgnoreCase))
-                Save(preferences);
+            {
+                try { Save(preferences); }
+                catch (IOException error) { Log.Write("saving settings after deleting " + id + " failed: " + error.Message); }
+                catch (UnauthorizedAccessException error) { Log.Write("saving settings after deleting " + id + " failed: " + error.Message); }
+            }
         }
 
         internal string Resolve(string relative, bool video)
