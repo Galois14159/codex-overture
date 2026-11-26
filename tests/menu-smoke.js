@@ -204,8 +204,51 @@ const steps = [
     '{ key: "Escape", bubbles: true })); await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true],
   ['Escape right after a mouse open closes it', 'const t = ' + TRIGGER + '; t.click(); t.focus(); ' +
     't.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true })); ' +
-    'await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true]
+    'await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true],
+  // From here on, real key presses (keyDown with its character, as Chromium needs for buttons).
+  ['a mouse click on 皮肤 after Escape drops the keyboard ring', async (page, send) => {
+    const T = TRIGGER;
+    await page(T + '.focus(); return true;');
+    await enter(send, 'Escape', 27);
+    const ringBefore = await page('return ' + T + '.matches(":focus-visible");');
+    const box = await page('const b = ' + T + '.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
+    await clickAt(send, box[0], box[1]);
+    const after = await page(TICK + 'return [!R.querySelector(".panel").hidden, ' + T + '.matches(":focus-visible")];');
+    return [ringBefore].concat(after);
+  }, [true, true, false]],
+  ['Enter in the loop field keeps the focus; Escape then closes the menu', async (page, send) => {
+    const withIntro = S(Object.assign({}, state, { intro: 'intros/x.mp4' }));
+    await page('window.__overture.menu.setState(' + withIntro + '); R.querySelector(\'[data-focus="segment:intro"]\').click(); ' +
+      'R.querySelector(".frame-input").focus(); return true;');
+    await send('Input.insertText', { text: '7' });
+    await enter(send, 'Enter', 13);
+    const kept = await page('const a = R.activeElement; return a && a.getAttribute("data-focus");');
+    await enter(send, 'Escape', 27);
+    return [kept, await page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;')];
+  }, ['loop-number', true]],
+  ['an expired 确认删除 hands the keyboard focus back to 删除', async (page, send) => {
+    await page(TRIGGER + '.click(); window.__overture.menu.setState(' + S(state) + '); ' +
+      'R.querySelector(\'[data-focus="segment:background"]\').click(); ' +
+      row('backgrounds/b.png') + '.querySelector(".tool.danger").focus(); return true;');
+    await enter(send, 'Enter', 13);
+    const asked = await page(focusKey);
+    return [asked, await page('await new Promise(r => setTimeout(r, 4600)); ' + focusKey)];
+  }, ['confirm:background:backgrounds/b.png', 'delete:background:backgrounds/b.png']],
+  ['a preview video is capped like a thumbnail', 'const v = R.querySelector(".preview.frame video"); ' +
+    'return v ? [getComputedStyle(v).maxWidth, getComputedStyle(v).maxHeight] : "no clip element";', ['240px', '200px']]
 ];
+
+async function enter(send, key, code) {
+  const text = key === 'Enter' ? String.fromCharCode(13) : undefined;
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: key, code: key, windowsVirtualKeyCode: code, text: text });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: key, code: key, windowsVirtualKeyCode: code });
+}
+
+async function clickAt(send, x, y) {
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x, y: y });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x, y: y, button: 'left', clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x, y: y, button: 'left', clickCount: 1 });
+}
 
 (async () => {
   let list = [];

@@ -130,8 +130,9 @@ namespace CodexOverture
                         break;
                     }
                     case "wallpaper-missing":
-                        // The page reloaded and lost its background file; send it again.
-                        await page.ApplySkinAsync(preferences, true);
+                        // The page reloaded and lost its background file; send it again. Nobody asked
+                        // for this, so a failure is only logged.
+                        await ApplyKeptAsync("");
                         return;
                     case "layout":
                         preferences.Layout = Json.Str(message, "value");
@@ -191,8 +192,9 @@ namespace CodexOverture
                         bool wasSelected = string.Equals(video ? preferences.Intro : preferences.Background, id,
                             StringComparison.OrdinalIgnoreCase);
                         library.Delete(id, video);
-                        if (wasSelected && !video) await page.ApplySkinAsync(library.Load(), true);
                         notice = "已删除「" + (name ?? id) + "」。";
+                        // Deleted either way; the page may just not show Codex's own look yet.
+                        if (wasSelected && !video) notice += await ApplyKeptAsync("背景这次没能撤下，下次打开 Codex 时会恢复原样。");
                         break;
                     }
                     default:
@@ -213,12 +215,26 @@ namespace CodexOverture
             await page.SendMenuStateAsync(BuildState(library, library.Load(), notice));
         }
 
-        private static string Explain(Exception error)
+        internal static string Explain(Exception error)
         {
             var missing = error as FileNotFoundException;
             if (missing != null && missing.FileName == null) return error.Message;
             if (error is UnauthorizedAccessException) return "没有权限读写这个文件，操作没有完成。";
-            if (error is IOException) return "文件正被其他程序使用，请稍后再试。";
+            if (error is PathTooLongException) return "文件名或文件夹路径太长，操作没有完成。";
+            if (error is FileNotFoundException || error is DirectoryNotFoundException) return "找不到这个文件，操作没有完成。";
+            if (error is IOException)
+            {
+                switch (error.HResult & 0xFFFF)
+                {
+                    case 32: // ERROR_SHARING_VIOLATION
+                    case 33: // ERROR_LOCK_VIOLATION
+                        return "文件正被其他程序使用，请稍后再试。";
+                    case 39: // ERROR_HANDLE_DISK_FULL
+                    case 112: // ERROR_DISK_FULL
+                        return "磁盘空间不够，操作没有完成。";
+                }
+                return "读写文件时出了问题，操作没有完成。";
+            }
             return "操作没有完成，请再试一次。";
         }
 

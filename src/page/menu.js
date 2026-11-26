@@ -176,13 +176,14 @@
       'transition:opacity .12s,transform .12s;}' +
     '.preview.show{opacity:1;transform:none;}' +
     '.preview img{display:block;max-width:240px;max-height:200px;border-radius:8px;}' +
-    '.preview video{display:block;width:240px;border-radius:8px;}' +
+    // Capped like the thumbnail: a portrait video would otherwise run far down past the window.
+    '.preview video{display:block;width:auto;height:auto;max-width:240px;max-height:200px;border-radius:8px;}' +
     '.preview.frame:not(.loaded) video,.preview.frame.loaded .wait{display:none;}' +
     // A hovered video plays over its thumbnail once it has arrived, fading in on its first frame.
     '.preview .clip{position:absolute;left:4px;top:4px;width:calc(100% - 8px);height:calc(100% - 8px);object-fit:cover;' +
       'opacity:0;transition:opacity .2s;}' +
     '.preview .clip.playing{opacity:1;}' +
-    '.preview .clip.solo{position:static;width:240px;height:auto;opacity:1;}' +
+    '.preview .clip.solo{position:static;width:auto;height:auto;opacity:1;}' +
     // The loop start: a slider and an exact frame number.
     '.loop.disabled .control{opacity:.4;pointer-events:none;}' +
     '.frame-input{-webkit-appearance:none;appearance:none;flex:none;width:calc(4ch + 14px);height:22px;box-sizing:border-box;margin:0;padding:0 6px;' +
@@ -371,6 +372,8 @@
   clip.loop = true;
   clip.playsInline = true;
   clip.addEventListener('playing', function () { clip.classList.add('playing'); });
+  // Placed for the default 300×150 first; the real size changes the bubble's height.
+  clip.addEventListener('loadedmetadata', function () { if (previewing) placePreview(); });
   // A video Codex cannot play either: keep the thumbnail if there is one, else close.
   clip.addEventListener('error', function () {
     if (!clip.getAttribute('src') || !previewing) return;
@@ -1077,8 +1080,12 @@
     // Keys stay in the field instead of reaching Codex's own shortcuts.
     ['keydown', 'keypress', 'keyup'].forEach(function (type) {
       number.addEventListener(type, function (event) {
+        // Escape goes on to the panel, which closes the menu; blurring here dropped the focus
+        // out of the menu, where Escape no longer reached it.
+        if (event.key === 'Escape') { number.value = String(current); return; }
         event.stopPropagation();
-        if (type === 'keydown' && (event.key === 'Enter' || event.key === 'Escape')) { event.preventDefault(); number.blur(); }
+        // Enter confirms the frame (already saved as typed) and stays in the field.
+        if (type === 'keydown' && event.key === 'Enter') { event.preventDefault(); number.value = String(current); number.select(); }
       });
     });
     wrap.addEventListener('mouseenter', function () { if (max > 0) showFrame(item, current, line); });
@@ -1122,6 +1129,7 @@
     // Rebuilding drops the focus; the control that had it (or the one asked for) gets it back.
     var focused = panelShadow.activeElement;
     var key = focusNext || (focused && panel.contains(focused) ? focused.getAttribute('data-focus') : null);
+    var byKeyboard = Boolean(focused && focused.matches(':focus-visible'));
     focusNext = null;
     endDrag();
     hidePreview();
@@ -1140,14 +1148,15 @@
     placeGlow(backgrounds);
     placeGlow(intros);
     if (toast.classList.contains('show')) placeToast();
-    if (key) restoreFocus(key);
+    if (key) restoreFocus(key, byKeyboard);
   }
 
-  // A row's buttons fall back to the row (confirm to its delete button first), and a row that
-  // is gone to the selected one of the tab in view.
-  function restoreFocus(key) {
+  // A row's buttons fall back to the row, and a row that is gone to the selected one of the tab
+  // in view. 确认删除 goes back to 删除 for the keyboard; after the mouse that button is collapsed.
+  function restoreFocus(key, byKeyboard) {
     var keys = [key];
     if (renamedFocus && key === renamedFocus.from) keys.push(renamedFocus.to);
+    if (byKeyboard && key.indexOf('confirm:') === 0) keys.push('delete:' + key.slice(8));
     keys.push(key.replace(/^(rename|delete|confirm):/, 'row:'));
     for (var i = 0; i < keys.length; i++) {
       var target = scroller.querySelector('[data-focus="' + window.CSS.escape(keys[i]) + '"]');
@@ -1272,8 +1281,9 @@
     pointerHeld = event.composedPath().indexOf(panelHost) >= 0;
     // The mouse takes over from the keyboard: a control the keyboard had focused would keep its
     // ring (and a row its buttons) through a click on it. Text fields keep their focus.
-    var focused = panelShadow.activeElement;
-    if (pointerHeld && focused && focused.tagName !== 'INPUT' && focused.matches(':focus-visible')) focused.blur();
+    var onButton = event.composedPath().indexOf(host) >= 0;
+    var focused = pointerHeld ? panelShadow.activeElement : onButton ? shadow.activeElement : null;
+    if (focused && focused.tagName !== 'INPUT' && focused.matches(':focus-visible')) focused.blur();
   }
   function onPointerUp() {
     pointerHeld = false;

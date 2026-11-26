@@ -13,8 +13,12 @@ namespace CodexOverture.Tests
             internal IDictionary<string, object> State;
             internal readonly List<string> Previews = new List<string>();
 
+            // Set to make the page fail to take the skin, as a timeout or a reload would.
+            internal bool FailApply;
+
             public Task ApplySkinAsync(Preferences preferences, bool evaluateNow)
             {
+                if (FailApply) throw new InvalidOperationException("CDP Runtime.evaluate timed out.");
                 Calls.Add((preferences.Background ?? "none") + "|" + preferences.Strength + "|" + evaluateNow);
                 return Task.FromResult(0);
             }
@@ -112,6 +116,31 @@ namespace CodexOverture.Tests
             string notice = (string)page.State["message"];
             Assert.Equal("文件正被其他程序使用，请稍后再试。", notice, "plain notice");
             Assert.True(File.Exists(path), "not deleted");
+        }
+
+        [Test]
+        private static void SystemErrorsAreNamedForWhatTheyAre()
+        {
+            Assert.Equal("磁盘空间不够，操作没有完成。", MenuController.Explain(new IOException("disk", unchecked((int)0x80070070))), "disk full");
+            Assert.Equal("文件正被其他程序使用，请稍后再试。", MenuController.Explain(new IOException("busy", unchecked((int)0x80070020))), "in use");
+            Assert.Equal("读写文件时出了问题，操作没有完成。", MenuController.Explain(new IOException("other")), "other I/O");
+            Assert.Equal("文件名或文件夹路径太长，操作没有完成。", MenuController.Explain(new PathTooLongException()), "too long");
+            Assert.Equal("找不到这个文件，操作没有完成。", MenuController.Explain(new FileNotFoundException("x", "C:\a.png")), "system not found");
+            Assert.Equal("找不到这张背景图。", MenuController.Explain(new FileNotFoundException("找不到这张背景图。")), "our own message");
+        }
+
+        [Test]
+        private static void DeletingTheShownBackgroundSaysDeletedEvenIfThePageLags()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            Preferences preferences = library.Load();
+            preferences.Background = id;
+            library.Save(preferences);
+            var page = new FakePage { FailApply = true };
+            Run(new MenuController(library, page, () => IntPtr.Zero), Message("delete-background", "id", id));
+            Assert.True(((string)page.State["message"]).StartsWith("已删除「sea」。", StringComparison.Ordinal), "deleted is said");
+            Assert.True(!File.Exists(Path.Combine(library.Root, "backgrounds", "sea.png")), "deleted");
         }
 
         [Test]

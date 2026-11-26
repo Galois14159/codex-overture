@@ -385,7 +385,7 @@ namespace CodexOverture
             string directory = Path.Combine(Root, folder);
             Directory.CreateDirectory(directory);
             if (IsLink(directory))
-                throw new IOException("素材文件夹必须保存在项目中。");
+                throw new InvalidDataException("素材文件夹不能是指向别处的链接，请把它换回普通文件夹。");
 
             string stagedPath = TemporaryPath(directory);
             Asset imported = null;

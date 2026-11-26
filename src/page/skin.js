@@ -44,14 +44,13 @@
   if (M.visibilityListener) { document.removeEventListener('visibilitychange', M.visibilityListener); M.visibilityListener = null; }
   // A re-run for the same background (layout or strength changed) is not its first appearance:
   // no fade, and a video goes on from where it was.
-  var sameBackground = Boolean(config.background) && M.layerBackground === config.background &&
+  var sameBackground = Boolean(config.background) && M.layerShown === config.background &&
     Boolean(document.getElementById(LAYER_ID));
   var resumeAt = 0;
   if (sameBackground && M.wallpaperLooper) {
     try { resumeAt = M.wallpaperLooper.active().currentTime || 0; } catch (e) {}
   }
   if (M.wallpaperLooper) { M.wallpaperLooper.stop(); M.wallpaperLooper = null; }
-  M.layerBackground = config.background || null;
 
   // The image lives on its own layer, so the strength slider only changes that layer's
   // opacity. A custom property on <html> would restyle all of Codex on every slider step.
@@ -118,8 +117,12 @@
   M.wallpaperLayer = layer;
   if (!sameBackground) layer.className = 'fresh';
   layer.addEventListener('animationend', function () { layer.classList.remove('fresh'); });
+  // Only a layer that showed the file counts as the same background: after a reload the first
+  // run has no file yet, and the one that brings it should still fade in.
+  M.layerShown = config.background;
   if (window.__overtureWallpaperKey !== config.background || !window.__overtureWallpaperUrl) {
     // After a page reload the file is gone; ask for it again. The host re-runs this script.
+    M.layerShown = null;
     try { window.__overtureHost(JSON.stringify({ type: 'wallpaper-missing' })); } catch (e) {}
   } else if (config.video) {
     // Two copies take turns so the loop has no seam (seamless.js); the second waits paused.
