@@ -157,7 +157,6 @@
     '.value{flex:none;width:32px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);}' +
     '.divider{height:1px;margin:4px 8px;background:var(--line);}' +
 
-    // Notices float beside the panel, so the panel never changes size.
     // The trigger's tooltip, drawn like Codex's own rail tooltips from its --tooltip-* variables
     // (fallbacks are the dark values measured on Codex 26.1120): to the right of the button.
     '.hint{position:fixed;z-index:2147483003;box-sizing:border-box;max-width:300px;pointer-events:none;white-space:nowrap;' +
@@ -168,6 +167,7 @@
       'letter-spacing:var(--tooltip-letter-spacing,normal);transform-origin:left center;opacity:0;transform:scale(.96);' +
       'transition:opacity .12s,transform .25s cubic-bezier(.2,0,0,1);}' +
     '.hint.show{opacity:1;transform:none;}' +
+    // Notices float outside the panel, so the panel never changes size.
     '.toast{position:fixed;z-index:2147483001;max-width:300px;box-sizing:border-box;padding:7px 12px;border-radius:12px;' +
       'color:var(--fg);font:inherit;font-size:12.5px;line-height:1.4;background:color-mix(in srgb,var(--surface) 90%,transparent);' +
       'backdrop-filter:blur(8px);box-shadow:var(--overlay);pointer-events:none;opacity:0;transform:translateY(4px);' +
@@ -188,7 +188,6 @@
     '.preview .clip.playing{opacity:1;}' +
     '.preview .clip.solo{position:static;width:auto;height:auto;opacity:1;}' +
     // The loop start: a slider and an exact frame number.
-    '.loop.disabled .control{opacity:.4;pointer-events:none;}' +
     '.frame-input{-webkit-appearance:none;appearance:none;flex:none;width:calc(4ch + 14px);height:22px;box-sizing:border-box;margin:0;padding:0 6px;' +
       'font:inherit;font-size:12px;font-variant-numeric:tabular-nums;text-align:right;color:inherit;background:transparent;' +
       'border:1px solid var(--input);border-radius:6px;outline:none;}' +
@@ -297,11 +296,17 @@
   var confirmId = null;
   var confirmTimer = 0;
   var toastTimer = 0;
+  var pointerHeld = false;
+  // A rebuild waiting for the pointer to let go, see renderSoon.
+  var renderPending = false;
+  // Deleted, until the host's next state, which no longer lists it.
+  var deletedId = null;
+  // A loop start typed or dragged but not yet saved, so a state from the host does not undo it.
+  var pendingLoop = null;
 
-  // Notices from the host (imported, renamed, deleted, errors) show for a few seconds, left-aligned
-  // above the panel; beside it when the panel reaches the top of the window.
-  // Above the panel, or beside it when there is no room. Placed again whenever the panel is,
-  // since a list that grows while the notice shows would slide under it.
+  // Notices from the host (imported, renamed, deleted, errors) show for a few seconds above the
+  // panel, or beside it when there is no room. Placed again whenever the panel is, since a list
+  // that grows while the notice shows would slide under it.
   function placeToast() {
     var box = panel.getBoundingClientRect();
     if (box.top - 10 - toast.offsetHeight >= 8) {
@@ -323,11 +328,28 @@
     toastTimer = setTimeout(hideToast, 4000);
   }
 
+  function hideToast() {
+    clearTimeout(toastTimer);
+    toast.classList.remove('show');
+  }
+
   // Thumbnails come from Codex Overture.exe on request and are kept for the session:
   // id -> data URL, or null when the file has no preview.
   var previews = {};
   var previewing = null;
   var previewTimer = 0;
+
+  // Videos sent into the page by Codex Overture.exe, kept while the menu is open: id -> Blob URL.
+  // The hover preview plays them and the loop control seeks them. One transfer runs at a time;
+  // a video asked for meanwhile is fetched next, if it is still wanted by then.
+  var MAX_VIDEOS = 4;
+  var videoUrls = {};
+  var videoFailed = {};
+  var videoOrder = [];
+  var videoInFlight = null;
+  var videoWanted = null;
+  var frameVideoId = null;
+  var looped = null;
 
   // Open and not on its way out: the closing animation runs after the videos were released.
   function menuOpen() {
@@ -338,7 +360,6 @@
     clearTimeout(previewTimer);
     previewing = { asset: asset, kind: kind, line: line };
     previewTimer = setTimeout(function () {
-      if (!previewing || previewing.asset !== asset) return;
       if (!(asset.id in previews)) send('preview', { id: asset.id, kind: kind });
       showPreview();
     }, 180);
@@ -367,7 +388,7 @@
       preview.appendChild(element('div', 'wait', url === null ? '正在载入视频…' : '正在生成预览…'));
     }
     if (asset.video) {
-      if (videoUrls[asset.id]) startClip();
+      if (videoUrls[asset.id]) startClip(videoUrls[asset.id]);
       else wantVideo(asset.id, previewing.kind);
     }
     placePreview();
@@ -390,17 +411,13 @@
     if (!preview.querySelector('img')) hidePreview();
   });
 
-  function startClip() {
-    if (!previewing || !previewing.asset.video || !videoUrls[previewing.asset.id]) return;
-    var solo = !preview.querySelector('img');
-    if (solo) preview.textContent = '';
-    clip.classList.toggle('solo', solo);
-    clip.classList.remove('playing');
+  // Into a preview showPreview has just emptied: beside the thumbnail, or alone without one.
+  function startClip(url) {
+    clip.classList.toggle('solo', !preview.querySelector('img'));
     preview.appendChild(clip);
-    clip.src = videoUrls[previewing.asset.id];
+    clip.src = url;
     clip.currentTime = 0;
     clip.play().catch(function () {});
-    placePreview();
   }
 
   function stopClip() {
@@ -408,6 +425,13 @@
     clip.classList.remove('playing');
     if (clip.hasAttribute('src')) { clip.removeAttribute('src'); clip.load(); }
     if (clip.parentNode) clip.remove();
+  }
+
+  function hidePreview() {
+    clearTimeout(previewTimer);
+    previewing = null;
+    stopClip();
+    preview.classList.remove('show');
   }
 
   // Beside the panel, level with the given row, kept inside the window.
@@ -423,18 +447,6 @@
   function placePreview() {
     if (previewing) placeBeside(preview, previewing.line);
   }
-
-  // Videos sent into the page by Codex Overture.exe, kept while the menu is open: id -> Blob URL.
-  // The hover preview plays them and the loop control seeks them. One transfer runs at a time;
-  // a video asked for meanwhile is fetched next, if it is still wanted by then.
-  var MAX_VIDEOS = 4;
-  var videoUrls = {};
-  var videoFailed = {};
-  var videoOrder = [];
-  var videoInFlight = null;
-  var videoWanted = null;
-  var frameVideoId = null;
-  var looped = null;
 
   function wantVideo(id, kind) {
     if (videoUrls[id] || videoFailed[id]) return;
@@ -456,19 +468,26 @@
     delete previews[id];
     delete videoFailed[id];
     if (!videoUrls[id]) return;
-    if (frameVideoId === id) {
-      frameVideo.removeAttribute('src');
-      frameVideo.load();
-      frameBubble.classList.remove('loaded');
-      frameVideoId = null;
-    }
+    if (frameVideoId === id) unloadFrameVideo();
     URL.revokeObjectURL(videoUrls[id]);
     delete videoUrls[id];
     videoOrder = videoOrder.filter(function (other) { return other !== id; });
   }
 
+  // Asked for by the loop control or the hover preview.
+  function wanted(id) {
+    return (looped && looped.item.id === id) || (previewing && previewing.asset.id === id);
+  }
+
   function videoInUse(id) {
-    return (looped && looped.item.id === id) || (previewing && previewing.asset.id === id) || frameVideoId === id;
+    return wanted(id) || frameVideoId === id;
+  }
+
+  function unloadFrameVideo() {
+    frameVideo.removeAttribute('src');
+    frameVideo.load();
+    frameBubble.classList.remove('loaded');
+    frameVideoId = null;
   }
 
   // The host has put the video into window.__overturePreviewVideoUrl, or left it empty when the
@@ -506,7 +525,7 @@
   function fetchWanted() {
     var next = videoWanted;
     videoWanted = null;
-    if (next && ((looped && looped.item.id === next.id) || (previewing && previewing.asset.id === next.id))) wantVideo(next.id, next.kind);
+    if (next && wanted(next.id)) wantVideo(next.id, next.kind);
   }
 
   // Frame n's time, a quarter frame in, as Codex Overture.exe seeks for the real loop.
@@ -548,10 +567,7 @@
   function releaseVideos() {
     hideFrame();
     stopClip();
-    frameVideo.removeAttribute('src');
-    frameVideo.load();
-    frameBubble.classList.remove('loaded');
-    frameVideoId = null;
+    unloadFrameVideo();
     Object.keys(videoUrls).forEach(function (id) { URL.revokeObjectURL(videoUrls[id]); });
     videoUrls = {};
     videoFailed = {};
@@ -572,25 +588,8 @@
     }
   });
 
-  function hidePreview() {
-    clearTimeout(previewTimer);
-    previewing = null;
-    stopClip();
-    preview.classList.remove('show');
-  }
-
-  function hideToast() {
-    clearTimeout(toastTimer);
-    toast.classList.remove('show');
-  }
   // Where each list's highlight was, so it can slide from there after a re-render.
   var glowAt = { background: null, intro: null };
-
-  function askDelete(id) {
-    confirmId = id;
-    expireConfirm(id, 4000);
-    render();
-  }
 
   // 确认删除 goes away by itself, but not mid-entry: a re-render would take a rename or a typed
   // loop frame away, so it waits until that is done.
@@ -608,11 +607,6 @@
     }, delay);
   }
 
-  var pointerHeld = false;
-  // Deleted, until the host's next state, which no longer lists it.
-  var deletedId = null;
-  var renderPending = false;
-
   // A rebuild while a button is held would replace what was pressed: the click never arrives and
   // a slider drag ends before its change. Then it waits until that click is done.
   function renderSoon() {
@@ -620,8 +614,21 @@
     render();
   }
 
-  // A loop start typed or dragged but not yet saved, so a state from the host does not undo it.
-  var pendingLoop = null;
+  // Keys typed into a field stay there instead of reaching Codex's own shortcuts; Escape may go
+  // on to the panel, which closes the menu. onKeydown sees each keydown.
+  function trapKeys(input, passEscape, onKeydown) {
+    ['keydown', 'keypress', 'keyup'].forEach(function (type) {
+      input.addEventListener(type, function (event) {
+        if (!passEscape || event.key !== 'Escape') event.stopPropagation();
+        if (type === 'keydown') onKeydown(event);
+      });
+    });
+  }
+
+  function stopEditing() {
+    editingId = null;
+    editingDraft = null;
+  }
 
   function dropConfirm() {
     confirmId = null;
@@ -638,8 +645,7 @@
     function finish(save, fromKey) {
       if (done) return;
       done = true;
-      editingId = null;
-      editingDraft = null;
+      stopEditing();
       if (fromKey) focusNext = 'row:' + kind + ':' + asset.id;
       var name = input.value.trim();
       if (save && name && name !== asset.name) {
@@ -651,14 +657,9 @@
       }
       renderSoon();
     }
-    // Keys stay in the field instead of reaching Codex's own shortcuts.
-    ['keydown', 'keypress', 'keyup'].forEach(function (type) {
-      input.addEventListener(type, function (event) {
-        event.stopPropagation();
-        if (type !== 'keydown') return;
-        if (event.key === 'Enter') { event.preventDefault(); finish(true, true); }
-        if (event.key === 'Escape') { event.preventDefault(); finish(false, true); }
-      });
+    trapKeys(input, false, function (event) {
+      if (event.key === 'Enter') { event.preventDefault(); finish(true, true); }
+      if (event.key === 'Escape') { event.preventDefault(); finish(false, true); }
     });
     input.addEventListener('click', function (event) { event.stopPropagation(); });
     input.addEventListener('input', function () { editingDraft = input.value; });
@@ -689,7 +690,7 @@
     } else {
       state.intro = id;
     }
-    editingId = null;
+    stopEditing();
     dropConfirm();
     render();
     send('select-' + kind, { id: id });
@@ -727,8 +728,7 @@
           line.focus({ preventScroll: true });
           confirm.disabled = true;
           deletedId = id;
-          confirmId = null;
-          clearTimeout(confirmTimer);
+          dropConfirm();
           send('delete-' + kind, { id: id });
         });
         tools.appendChild(confirm);
@@ -738,7 +738,9 @@
         tools.appendChild(pencil);
         var trash = iconButton('tool danger', GLYPHS.trash, '删除', function () {
           focusNext = 'confirm:' + kind + ':' + id;
-          askDelete(id);
+          confirmId = id;
+          expireConfirm(id, 4000);
+          render();
         });
         trash.setAttribute('data-focus', 'delete:' + kind + ':' + id);
         tools.appendChild(trash);
@@ -760,12 +762,7 @@
     // Not the row just deleted: a repeated Enter on 确认删除 lands on it once the focus moved.
     // 无 (id null) is never the deleted one.
     function pick() { if (!selected && (id === null || id !== deletedId)) choose(kind, id); }
-    line.addEventListener('click', pick);
-    line.addEventListener('keydown', function (event) {
-      // Enter on the rename or delete button belongs to that button.
-      if (event.target !== line) return;
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); pick(); }
-    });
+    activate(line, pick);
     return line;
   }
 
@@ -779,11 +776,18 @@
     badge.innerHTML = GLYPHS.plus;
     line.appendChild(badge);
     line.appendChild(element('span', 'name', label));
-    line.addEventListener('click', function () { send(type); });
-    line.addEventListener('keydown', function (event) {
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); send(type); }
-    });
+    activate(line, function () { send(type); });
     return line;
+  }
+
+  // A row works like a button: a click, Enter or Space. Enter on its rename or delete button
+  // belongs to that button.
+  function activate(line, action) {
+    line.addEventListener('click', action);
+    line.addEventListener('keydown', function (event) {
+      if (event.target !== line) return;
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); action(); }
+    });
   }
 
   function list(kind, noneLabel, assets, selectedId, importLabel) {
@@ -1016,8 +1020,7 @@
     // A frame still being dragged or typed when a new state arrived is what the control shows.
     if (item && pendingLoop && pendingLoop.id === item.id) item.loop = pendingLoop.frame;
     var max = item ? item.frames : 0;
-    var wrap = element('div', 'loop' + (max > 0 ? '' : ' disabled'));
-    var line = element('div', 'control');
+    var line = element('div', 'control' + (max > 0 ? '' : ' disabled'));
     line.appendChild(element('span', 'label', '循环起点'));
     var box = element('span', 'range');
     var range = document.createElement('input');
@@ -1038,7 +1041,6 @@
     box.appendChild(range);
     box.appendChild(number);
     line.appendChild(box);
-    wrap.appendChild(line);
 
     var current = item ? Math.max(0, Math.min(item.loop || 0, max)) : 0;
     function show(value) {
@@ -1067,20 +1069,21 @@
     var dragging = false;
     range.addEventListener('input', function () { set(Number(range.value)); });
     // Moved with the arrow keys, then left: no pointer release or mouse leave closes the frame.
-    range.addEventListener('blur', function () { if (!dragging && !wrap.matches(':hover')) hideFrame(); });
+    // The frame shows while the control is hovered, dragged or typed into, and goes after the last.
+    function settle() {
+      if (!dragging && !line.matches(':hover') && panelShadow.activeElement !== number) hideFrame();
+    }
+    range.addEventListener('blur', settle);
     range.addEventListener('pointerdown', function () {
       dragging = true;
-      document.addEventListener('pointerup', function () {
-        dragging = false;
-        if (!wrap.matches(':hover') && panelShadow.activeElement !== number) hideFrame();
-      }, { once: true, capture: true });
+      document.addEventListener('pointerup', function () { dragging = false; settle(); }, { once: true, capture: true });
     });
     number.addEventListener('input', function () {
       if (number.value !== '' && !isNaN(Number(number.value))) set(Number(number.value));
     });
     number.addEventListener('blur', function () {
       number.value = String(current);
-      if (!wrap.matches(':hover')) hideFrame();
+      settle();
     });
     number.addEventListener('focus', function () {
       // Selected when the user comes to the field. A rebuild handing the focus back mid-typing
@@ -1091,22 +1094,14 @@
       else { var typed = number.value; number.value = ''; number.value = typed; }
       showFrame(item, current, line);
     });
-    // Keys stay in the field instead of reaching Codex's own shortcuts.
-    ['keydown', 'keypress', 'keyup'].forEach(function (type) {
-      number.addEventListener(type, function (event) {
-        // Escape goes on to the panel, which closes the menu; blurring here dropped the focus
-        // out of the menu, where Escape no longer reached it.
-        if (event.key === 'Escape') { number.value = String(current); return; }
-        event.stopPropagation();
-        // Enter confirms the frame (already saved as typed) and stays in the field.
-        if (type === 'keydown' && event.key === 'Enter') { event.preventDefault(); number.value = String(current); number.select(); }
-      });
+    trapKeys(number, true, function (event) {
+      if (event.key === 'Escape') number.value = String(current);
+      // Enter confirms the frame (already saved as typed) and stays in the field.
+      if (event.key === 'Enter') { event.preventDefault(); number.value = String(current); number.select(); }
     });
-    wrap.addEventListener('mouseenter', function () { if (max > 0) showFrame(item, current, line); });
-    wrap.addEventListener('mouseleave', function () {
-      if (!dragging && panelShadow.activeElement !== number) hideFrame();
-    });
-    return wrap;
+    line.addEventListener('mouseenter', function () { if (max > 0) showFrame(item, current, line); });
+    line.addEventListener('mouseleave', settle);
+    return line;
   }
 
   function showTab(value) {
@@ -1316,17 +1311,15 @@
     if (next && !panel.contains(next) && next !== host && next !== trigger && next !== panelHost && menuOpen()) setOpen(false);
   });
   panel.addEventListener('animationend', function () { panel.classList.remove('opening'); });
-  function onOutside(event) {
-    var path = event.composedPath();
-    if (!panel.hidden && path.indexOf(host) < 0 && path.indexOf(panelHost) < 0) setOpen(false);
-  }
-  document.addEventListener('pointerdown', onOutside, true);
   function onPointerDown(event) {
-    pointerHeld = event.composedPath().indexOf(panelHost) >= 0;
+    var path = event.composedPath();
+    pointerHeld = path.indexOf(panelHost) >= 0;
+    var onButton = path.indexOf(host) >= 0;
+    // A press anywhere else closes the menu.
+    if (!pointerHeld && !onButton && !panel.hidden) setOpen(false);
     // The mouse takes over from the keyboard: a control the keyboard had focused would keep its
     // ring (and a row its buttons) through a click on it. Text fields keep their focus; a slider
     // is focused again by the press, without the ring.
-    var onButton = event.composedPath().indexOf(host) >= 0;
     var focused = pointerHeld ? panelShadow.activeElement : onButton ? shadow.activeElement : null;
     var text = focused && focused.tagName === 'INPUT' && focused.type !== 'range';
     if (focused && !text && focused.matches(':focus-visible')) focused.blur();
@@ -1384,7 +1377,7 @@
   place();
 
   M.menu = {
-    setVideo: function (id) { videoArrived(id); },
+    setVideo: videoArrived,
     setPreview: function (id, url) {
       previews[id] = url || null;
       if (previewing && previewing.asset.id === id) showPreview();
@@ -1399,10 +1392,7 @@
         if (pendingLoop) (state.intros || []).forEach(function (intro) { if (intro.id === pendingLoop.id) intro.loop = pendingLoop.frame; });
       }
       // A rename in progress carries on unless its asset is gone.
-      if (editingId !== null && assetIds(state).indexOf(editingId) < 0) {
-        editingId = null;
-        editingDraft = null;
-      }
+      if (editingId !== null && assetIds(state).indexOf(editingId) < 0) stopEditing();
       dropConfirm();
       if (menuOpen()) {
         matchCodex();
@@ -1422,7 +1412,6 @@
       clearTimeout(hintTimer);
       releaseVideos();
       window.removeEventListener('resize', place);
-      document.removeEventListener('pointerdown', onOutside, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('pointercancel', onPointerUp, true);

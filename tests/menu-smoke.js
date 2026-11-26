@@ -71,15 +71,13 @@ const steps = [
     await mouse('mousePressed', box[0], box[1]);
     await mouse('mouseReleased', box[0], box[1]);
     await page('window.__overture.menu.setState(' + S(withB) + '); return true;');
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
+    await away(send);
     return page(TICK + 'const b = ' + row('backgrounds/b.png') + '; ' +
       'return [seen(b.querySelector(".check")), seen(b.querySelector(".tools"))];');
   }, [true, false]],
   ['Tab onto a row shows its rename and delete buttons', async (page, send) => {
     await page('R.querySelector(\x27[data-focus="row:background:"]\x27).focus(); return true;');
-    const key = type => send('Input.dispatchKeyEvent', { type: type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await key('rawKeyDown');
-    await key('keyUp');
+    await press(send, 'Tab', 9);
     return page('const a = R.activeElement; return [a && a.getAttribute("data-focus"), ' +
       'seen(a.closest(".row").querySelector(".tools"))];');
   }, ['row:background:backgrounds/a.png', true]],
@@ -87,20 +85,16 @@ const steps = [
     await page(row('backgrounds/a.png') + '.focus(); return true;');
     const box = await page('const b = ' + row('backgrounds/a.png') + '.getBoundingClientRect(); return [b.x + 30, b.y + b.height / 2];');
     const ring = await page('return R.activeElement.matches(":focus-visible");');
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box[0], y: box[1] });
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box[0], y: box[1], button: 'left', clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box[0], y: box[1], button: 'left', clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
+    await clickAt(send, box[0], box[1]);
+    await away(send);
     const after = await page(TICK + 'return [Boolean(R.activeElement && R.activeElement.matches(":focus-visible")), ' +
       'seen(' + row('backgrounds/a.png') + '.querySelector(".tools"))];');
     return [ring].concat(after);
   }, [true, false, false]],
   ['Tab again reaches the rename button', async (page, send) => {
     await page('R.querySelector(\'[data-focus="row:background:"]\').focus(); return true;');
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await press(send, 'Tab', 9);
+    await press(send, 'Tab', 9);
     return page('const a = R.activeElement; return a && a.getAttribute("data-focus");');
   }, 'rename:background:backgrounds/a.png'],
   ['clicking a row sends the selection', 'window.__overture.menu.setState(' + S(state) + '); ' +
@@ -177,8 +171,7 @@ const steps = [
   // The slider moved with an arrow key: no pointer release or mouse leave closes the frame then.
   ['the loop frame preview closes when the tab changes', async (page, send) => {
     await page('R.querySelector(\'[data-focus="loop-range"]\').focus(); return true;');
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await press(send, 'ArrowRight', 39);
     return page(TICK + 'const shown = R.querySelector(".preview.frame").classList.contains("show"); ' +
       'R.querySelector(\'[data-focus="segment:background"]\').click(); ' + TICK +
       'return [shown, R.querySelector(".preview.frame").classList.contains("show")];');
@@ -192,8 +185,7 @@ const steps = [
       '.querySelector(".tool:not(.danger)").click(); return true;');
     await page(TICK + 'const i = R.querySelector(".rename"); i.focus(); i.select(); return true;');
     await send('Input.insertText', { text: 'b2' });
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await press(send, 'Enter', 13);
     const renamed = Object.assign({}, state, { backgrounds: [state.backgrounds[0], { id: 'backgrounds/b2.png', name: 'b2', video: false, strength: 0.5 }] });
     return page('window.__overture.menu.setState(' + S(renamed) + '); ' + TICK + focusKey);
   }, 'row:background:backgrounds/b2.png'],
@@ -214,7 +206,7 @@ const steps = [
     const box = await page('const b = ' + TRIGGER + '.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
     await clickAt(send, box[0], box[1]);
     const opened = await page(TICK + 'return !R.querySelector(".panel").hidden;');
-    await enter(send, 'Escape', 27);
+    await press(send, 'Escape', 27);
     return [opened, await page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;')];
   }, [true, true]],
   ['Escape still closes after a press on a blank part of the menu', async (page, send) => {
@@ -222,7 +214,7 @@ const steps = [
       'R.querySelector(\'[data-focus="segment:background"]\').click(); ' +
       'const b = R.querySelector(".control .label").getBoundingClientRect(); return [b.x + 5, b.y + b.height / 2];');
     await clickAt(send, box[0], box[1]);
-    await enter(send, 'Escape', 27);
+    await press(send, 'Escape', 27);
     return page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;');
   }, true],
   ['closing the menu disarms 确认删除', TRIGGER + '.click(); ' + TICK + row('backgrounds/b.png') + '.querySelector(".tool.danger").click(); ' +
@@ -235,7 +227,7 @@ const steps = [
   ['a mouse click on 皮肤 after Escape drops the keyboard ring', async (page, send) => {
     const T = TRIGGER;
     await page(T + '.focus(); return true;');
-    await enter(send, 'Escape', 27);
+    await press(send, 'Escape', 27);
     const ringBefore = await page('return ' + T + '.matches(":focus-visible");');
     const box = await page('const b = ' + T + '.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
     await clickAt(send, box[0], box[1]);
@@ -247,16 +239,16 @@ const steps = [
     await page('window.__overture.menu.setState(' + withIntro + '); R.querySelector(\'[data-focus="segment:intro"]\').click(); ' +
       'R.querySelector(".frame-input").focus(); return true;');
     await send('Input.insertText', { text: '7' });
-    await enter(send, 'Enter', 13);
+    await press(send, 'Enter', 13);
     const kept = await page('const a = R.activeElement; return a && a.getAttribute("data-focus");');
-    await enter(send, 'Escape', 27);
+    await press(send, 'Escape', 27);
     return [kept, await page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;')];
   }, ['loop-number', true]],
   ['an expired 确认删除 hands the keyboard focus back to 删除', async (page, send) => {
     await page(TRIGGER + '.click(); window.__overture.menu.setState(' + S(state) + '); ' +
       'R.querySelector(\'[data-focus="segment:background"]\').click(); ' +
       row('backgrounds/b.png') + '.querySelector(".tool.danger").focus(); return true;');
-    await enter(send, 'Enter', 13);
+    await press(send, 'Enter', 13);
     const asked = await page(focusKey);
     return [asked, await page('await new Promise(r => setTimeout(r, 4600)); ' + focusKey)];
   }, ['confirm:background:backgrounds/b.png', 'delete:background:backgrounds/b.png']],
@@ -304,8 +296,7 @@ const steps = [
   ['Shift+Tab from the first control goes back to 皮肤, menu open', async (page, send) => {
     await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK +
       'R.querySelector(\'[data-focus="segment:background"]\').focus(); return true;');
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+    await press(send, 'Tab', 9, 8);
     return page(TICK + 'const t = ' + TRIGGER + '; return [' + OPEN + ', t.getRootNode().activeElement === t];');
   }, [true, true]],
   ['Tab from 皮肤 after a mouse open goes into the menu', async (page, send) => {
@@ -313,7 +304,7 @@ const steps = [
       'window.__overture.menu.setState(' + S(state) + '); return true;');
     const box = await page('const b = ' + TRIGGER + '.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
     await clickAt(send, box[0], box[1]);
-    await enter(send, 'Tab', 9);
+    await press(send, 'Tab', 9);
     // The intro tab is still the one shown, with 无 selected there.
     return page(TICK + 'const a = R.activeElement; return [' + OPEN + ', a ? a.getAttribute("data-focus") : "outside the menu"];');
   }, [true, 'row:intro:']],
@@ -321,33 +312,43 @@ const steps = [
     await page('if (!R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); await new Promise(r => setTimeout(r, 250)); return true;');
     const box = await page('const b = ' + TRIGGER + '.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
     // From elsewhere: the step before left the mouse on 皮肤.
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
+    await away(send);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box[0], y: box[1] });
     const shown = await page('await new Promise(r => setTimeout(r, 300)); return R.querySelector(".hint").classList.contains("show");');
     await page(TRIGGER + '.focus(); return true;');
-    await enter(send, 'Enter', 13);
+    await press(send, 'Enter', 13);
     const after = await page(TICK + 'return [' + OPEN + ', R.querySelector(".hint").classList.contains("show")];');
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
+    await away(send);
     return [shown].concat(after);
   }, [true, true, false]],
   ['Shift+Tab from 皮肤 back into Codex closes the menu', async (page, send) => {
     await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + TRIGGER + '.focus(); return true;');
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+    await press(send, 'Tab', 9, 8);
     return page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;');
   }, true],
   ['dragging a keyboard-focused slider with the mouse drops its ring', async (page, send) => {
     await page(TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + S(state) + '); ' +
       'R.querySelector(\'[data-focus="segment:background"]\').click(); return true;');
-    await enter(send, 'Tab', 9);
+    await press(send, 'Tab', 9);
     const before = await page('const s = R.querySelector(\'[data-focus="strength"]\'); s.focus(); return s.matches(":focus-visible");');
     const box = await page('const b = R.querySelector(\'[data-focus="strength"]\').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
     const mouse = (type, x) => send('Input.dispatchMouseEvent', { type: type, x: x, y: box[1], button: 'left', clickCount: 1 });
     await mouse('mousePressed', box[0]);
     await mouse('mouseMoved', box[0] + 20);
     await mouse('mouseReleased', box[0] + 20);
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
+    await away(send);
     return [before, await page(TICK + 'return R.querySelector(\'[data-focus="strength"]\').matches(":focus-visible");')];
+  }, [true, false]],
+  ['the frame preview goes when the mouse leaves the loop control', async (page, send) => {
+    const withIntro = S(Object.assign({}, state, { intro: 'intros/x.mp4', intros: [Object.assign({}, state.intros[0], { loop: 10 })] }));
+    await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + withIntro + '); ' +
+      'R.querySelector(\'[data-focus="segment:intro"]\').click(); R.querySelector(\'[data-focus="segment:intro"]\').blur(); return true;');
+    const box = await page('const b = R.querySelector(\'[data-focus="loop-range"]\').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
+    await away(send);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box[0], y: box[1] });
+    const shown = await page(TICK + 'return R.querySelector(".preview.frame").classList.contains("show");');
+    await away(send);
+    return [shown, await page(TICK + 'return R.querySelector(".preview.frame").classList.contains("show");')];
   }, [true, false]],
   // The hover clip is only in the page while it plays; a detached one still gets its styles.
   ['a preview video is capped like a thumbnail', 'const v = document.createElement("video"); v.className = "clip solo"; ' +
@@ -355,10 +356,16 @@ const steps = [
     'return r;', ['240px', '200px']]
 ];
 
-async function enter(send, key, code) {
+// A real key press: keyDown with its character, as Chromium needs for buttons. modifiers 8 is Shift.
+async function press(send, key, code, modifiers) {
   const text = key === 'Enter' ? String.fromCharCode(13) : undefined;
-  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: key, code: key, windowsVirtualKeyCode: code, text: text });
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: key, code: key, windowsVirtualKeyCode: code });
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: key, code: key, windowsVirtualKeyCode: code, text: text, modifiers: modifiers || 0 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: key, code: key, windowsVirtualKeyCode: code, modifiers: modifiers || 0 });
+}
+
+// The mouse moved off the menu, to an empty part of the page.
+function away(send) {
+  return send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
 }
 
 async function clickAt(send, x, y) {
