@@ -13,19 +13,19 @@ using System.Windows.Threading;
 namespace CodexOverture
 {
     // Covers the Codex window with the intro's first frame from the moment the window
-    // appears until the page-side intro is on screen. Owned by the Codex window, so it
-    // stays directly above it. Clicks pass through to Codex, which brings it to the
+    // appears until the page-side intro is on screen. Made and drawn off screen while Codex
+    // starts (Prepare), so it is up the moment the window appears (Cover). Owned by the
+    // Codex window, so it stays directly above it. Clicks pass through to Codex, which brings it to the
     // foreground; the page-side intro already blocks input.
     internal sealed class CoverWindow : Window
     {
         private static readonly TimeSpan FadeTime = TimeSpan.FromMilliseconds(160);
-        private readonly IntPtr owner;
+        private IntPtr owner;
         private readonly DispatcherTimer follow;
         private IntPtr handle;
 
-        internal CoverWindow(IntPtr owner, string posterPath)
+        internal CoverWindow(string posterPath)
         {
-            this.owner = owner;
             ShowActivated = false;
             ShowInTaskbar = false;
             WindowStyle = WindowStyle.None;
@@ -46,10 +46,23 @@ namespace CodexOverture
                 surface.Children.Add(new Image { Source = poster, Stretch = Stretch.Uniform });
             }
             Content = surface;
-            new WindowInteropHelper(this).Owner = owner;
 
             follow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(32) };
             follow.Tick += delegate { FollowOwner(); };
+        }
+
+        // Shown off screen: WPF starts and draws the frame before Codex's window is there.
+        internal void Prepare()
+        {
+            Show();
+        }
+
+        internal void Cover(IntPtr codexWindow)
+        {
+            owner = codexWindow;
+            new WindowInteropHelper(this).Owner = owner;
+            FollowOwner();
+            follow.Start();
         }
 
         internal Task FadeOutAsync()
@@ -74,8 +87,6 @@ namespace CodexOverture
             long style = NativeMethods.GetWindowLongPtr(handle, NativeMethods.GwlExStyle).ToInt64();
             NativeMethods.SetWindowLongPtr(handle, NativeMethods.GwlExStyle,
                 new IntPtr(style | NativeMethods.WsExNoActivate | NativeMethods.WsExToolWindow | NativeMethods.WsExTransparent));
-            FollowOwner();
-            follow.Start();
         }
 
         protected override void OnClosed(EventArgs args)

@@ -206,8 +206,9 @@ namespace CodexOverture
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Startup += async (sender, e) =>
             {
-                var cover = new CoverWindow(window, poster);
-                cover.Show();
+                var cover = new CoverWindow(poster);
+                cover.Prepare();
+                cover.Cover(window);
                 await Task.Delay(3000);
                 await cover.FadeOutAsync();
                 app.Shutdown();

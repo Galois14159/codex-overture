@@ -124,19 +124,24 @@ namespace CodexOverture
         private async Task ShowCoverAsync(string poster)
         {
             var clock = Stopwatch.StartNew();
-            while (clock.Elapsed < PageTimeout)
+            // Ready before Codex's window is: made when it appears, the cover came a few hundred
+            // milliseconds late, and Codex's own start screen showed meanwhile.
+            cover = new CoverWindow(poster);
+            cover.Prepare();
+            long prepared = clock.ElapsedMilliseconds;
+            while (clock.Elapsed < PageTimeout && cover != null)
             {
                 IntPtr window = CodexApp.FindMainWindow(codexProcessId);
                 if (window != IntPtr.Zero)
                 {
+                    cover.Cover(window);
                     NativeMethods.SetForegroundWindow(window);
-                    cover = new CoverWindow(window, poster);
-                    cover.Show();
-                    Log.Write("cover shown at " + clock.ElapsedMilliseconds + " ms" + Mem());
+                    Log.Write("cover shown at " + clock.ElapsedMilliseconds + " ms (ready at " + prepared + " ms)" + Mem());
                     return;
                 }
                 await Task.Delay(15);
             }
+            CloseCover();
         }
 
         private async Task<PageTarget> WaitForPageAsync()
@@ -167,6 +172,7 @@ namespace CodexOverture
                 // a transfer that times out): it is the way to pick another one. A closed socket
                 // fails the menu too, and that still ends the attach.
                 bool skinFailed = false;
+                var clock = Stopwatch.StartNew();
                 try { await session.ApplySkinAsync(library.Load(), true); }
                 catch (Exception error)
                 {
@@ -180,8 +186,9 @@ namespace CodexOverture
                     try { await session.Cdp.EvaluateAsync("(window.__overture=window.__overture||{}).skinApplied=true"); }
                     catch (Exception error) { Log.Write("marking the skin as done failed: " + error.Message); }
                 }
+                long skinned = clock.ElapsedMilliseconds;
                 await session.InstallMenuAsync();
-                Log.Write("attached to " + target.Url + Mem());
+                Log.Write("attached to " + target.Url + " (skin " + skinned + " ms, menu " + (clock.ElapsedMilliseconds - skinned) + " ms)" + Mem());
             }
             catch (Exception)
             {
@@ -205,7 +212,10 @@ namespace CodexOverture
             try
             {
                 splashReady = new TaskCompletionSource<bool>();
+                // Where the wait behind the cover goes, for the log.
+                var clock = Stopwatch.StartNew();
                 await IntroTransfer.SendAsync(page.Cdp, intro);
+                long sent = clock.ElapsedMilliseconds;
                 var started = await page.Cdp.EvaluateAsync(
                     PageScripts.Build("splash.js", PageScripts.SplashConfig(library.LoopStart(intro), Mp4Info.VideoEnd(intro))),
                     TimeSpan.FromSeconds(10)) as IDictionary<string, object>;
@@ -218,6 +228,7 @@ namespace CodexOverture
                     failure = "Codex stayed behind other windows";
                 else
                 {
+                    Log.Write("intro sent in " + sent + " ms, first frame ready and in view at " + clock.ElapsedMilliseconds + " ms");
                     if (cover != null)
                     {
                         CoverWindow fading = cover;
