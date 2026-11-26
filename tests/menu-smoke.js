@@ -267,10 +267,26 @@ const steps = [
       '"data:image/gif;base64,R0lGODlhAQABAAAAACw="); return true;');
     const after = await page('await new Promise(r => setTimeout(r, 200)); return [R.querySelector(".preview:not(.frame)").classList.contains("show"), ' +
       'R.querySelector(".preview.frame").classList.contains("show")];');
-    return [frameShown].concat(after);
-  }, [true, true, false]],
-  ['a preview video is capped like a thumbnail', 'const v = R.querySelector(".preview.frame video"); ' +
-    'return v ? [getComputedStyle(v).maxWidth, getComputedStyle(v).maxHeight] : "no clip element";', ['240px', '200px']]
+    // And the other way: typing a frame while the hover preview shows.
+    await page('R.querySelector(".frame-input").focus(); return true;');
+    await send('Input.insertText', { text: '3' });
+    const typed = await page('await new Promise(r => setTimeout(r, 100)); return [R.querySelector(".preview:not(.frame)").classList.contains("show"), ' +
+      'R.querySelector(".preview.frame").classList.contains("show")];');
+    return [frameShown].concat(after, typed);
+  }, [true, true, false, false, true]],
+  ['Tab from 皮肤 after a mouse open goes into the menu', async (page, send) => {
+    await page('if (!R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); await new Promise(r => setTimeout(r, 250)); ' +
+      'window.__overture.menu.setState(' + S(state) + '); return true;');
+    const box = await page('const b = ' + TRIGGER + '.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
+    await clickAt(send, box[0], box[1]);
+    await enter(send, 'Tab', 9);
+    // The intro tab is still the one shown, with 无 selected there.
+    return page(TICK + 'const a = R.activeElement; return [!R.querySelector(".panel").hidden, a ? a.getAttribute("data-focus") : "outside the menu"];');
+  }, [true, 'row:intro:']],
+  // The hover clip is only in the page while it plays; a detached one still gets its styles.
+  ['a preview video is capped like a thumbnail', 'const v = document.createElement("video"); v.className = "clip solo"; ' +
+    'R.querySelector(".preview:not(.frame)").appendChild(v); const c = getComputedStyle(v); const r = [c.maxWidth, c.maxHeight]; v.remove(); ' +
+    'return r;', ['240px', '200px']]
 ];
 
 async function enter(send, key, code) {

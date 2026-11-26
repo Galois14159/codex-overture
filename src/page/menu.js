@@ -518,6 +518,8 @@
     if (!item || !frame) { hideFrame(); return; }
     // Codex cannot play this intro either: no frame to show, rather than a lasting 「载入中」.
     if (videoFailed[item.id]) { hideFrame(); return; }
+    // The hover preview sits in the same place; changing the loop start is what matters now.
+    hidePreview();
     looped = { item: item, frame: frame, anchor: anchor };
     var url = videoUrls[item.id];
     if (!url) {
@@ -1265,10 +1267,18 @@
   });
   // Escape closes the menu, back to the button; Tab out of it closes it too.
   trigger.addEventListener('keydown', function (event) {
-    if (event.key !== 'Escape' || !menuOpen()) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setOpen(false);
+    if (!menuOpen()) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    } else if (event.key === 'Tab' && !event.shiftKey) {
+      // The panel comes after all of Codex in tab order: Tab from the button goes into it, so
+      // the menu is not left open behind a focus that wandered off into Codex.
+      event.preventDefault();
+      event.stopPropagation();
+      focusSelected();
+    }
   });
   panel.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape' || drag) return;
