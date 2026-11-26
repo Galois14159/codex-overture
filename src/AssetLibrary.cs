@@ -387,6 +387,13 @@ namespace CodexOverture
             if (IsLink(directory))
                 throw new InvalidDataException("素材文件夹不能是指向别处的链接，请把它换回普通文件夹。");
 
+            // Read before the new file is in: entries for a deleted file of the same name (left by a
+            // save that could not be written) are dropped now, and must not come back with the import.
+            Preferences before = null;
+            try { before = Load(); }
+            catch (IOException error) { Log.Write("reading settings before an import failed: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Log.Write("reading settings before an import failed: " + error.Message); }
+
             string stagedPath = TemporaryPath(directory);
             Asset imported = null;
             try
@@ -428,9 +435,10 @@ namespace CodexOverture
             // A new asset goes last, next to the import row, and the order is written down, so a
             // later rename does not move anything. The file is in by now: a locked settings.json
             // only costs the order, not the import.
+            if (before == null) return imported;
             try
             {
-                Preferences preferences = Load();
+                Preferences preferences = before;
                 List<string> order = preferences.OrderOf(video);
                 List<string> shown = Shown(video, preferences);
                 order.Clear();

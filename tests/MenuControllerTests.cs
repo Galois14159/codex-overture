@@ -190,6 +190,25 @@ namespace CodexOverture.Tests
         }
 
         [Test]
+        private static void ReimportingAfterAnUnsavedDeleteStartsFresh()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            Preferences preferences = library.Load();
+            preferences.Background = id;
+            preferences.Strengths[id] = 0.9;
+            library.Save(preferences);
+            using (HoldForWriting(library))
+                Run(new MenuController(library, new FakePage(), () => IntPtr.Zero), Message("delete-background", "id", id));
+            string source = Path.Combine(TestFiles.TempRoot(), "sea.png");
+            TestFiles.WritePng(source, 8, 8);
+            library.Import(source, false);
+            Preferences after = library.Load();
+            Assert.True(after.Background == null, "the new sea is not selected by the old entry");
+            Assert.Equal(Preferences.DefaultStrength, after.StrengthOf(id), "nor given the old strength");
+        }
+
+        [Test]
         private static void ABusyFirstFrameDoesNotTurnADeleteIntoAnError()
         {
             string root = TestFiles.TempRoot();
