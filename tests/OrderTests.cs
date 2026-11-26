@@ -33,7 +33,7 @@ namespace CodexOverture.Tests
             library.SetOrder(false, new[] { "backgrounds/c.png", "backgrounds/a.png" });
             Assert.Equal("c,a,b", Names(library), "saved, then the rest by name");
             TestFiles.WritePng(Path.Combine(library.Root, "backgrounds", "0.png"), 8, 8);
-            Assert.Equal("c,a,0,b", Names(library), "a new import goes after the ordered ones");
+            Assert.Equal("c,a,0,b", Names(library), "a file added outside the menu goes after the ordered ones, by name");
         }
 
         [Test]

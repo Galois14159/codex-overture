@@ -64,7 +64,7 @@ namespace CodexOverture.Tests
         private static void TheMenuUsesNoBrowserTooltips()
         {
             string script = PageScripts.Build("menu.js", new Dictionary<string, object>());
-            Assert.True(!script.Contains(".title =") && !script.Contains("'title'"), "no title attributes");
+            Assert.True(!System.Text.RegularExpressions.Regex.IsMatch(script, @"\.title\s*=|['""]title['""]"), "no title attributes");
         }
 
         [Test]

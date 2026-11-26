@@ -406,14 +406,20 @@ namespace CodexOverture
             }
 
             // A new asset goes last, next to the import row, and the order is written down, so a
-            // later rename does not move anything.
-            Preferences preferences = Load();
-            List<string> order = preferences.OrderOf(video);
-            List<string> shown = Shown(video, preferences);
-            order.Clear();
-            order.AddRange(shown.Where(id => !string.Equals(id, imported.RelativePath, StringComparison.OrdinalIgnoreCase)));
-            order.Add(imported.RelativePath);
-            Save(preferences);
+            // later rename does not move anything. The file is in by now: a locked settings.json
+            // only costs the order, not the import.
+            try
+            {
+                Preferences preferences = Load();
+                List<string> order = preferences.OrderOf(video);
+                List<string> shown = Shown(video, preferences);
+                order.Clear();
+                order.AddRange(shown.Where(id => !string.Equals(id, imported.RelativePath, StringComparison.OrdinalIgnoreCase)));
+                order.Add(imported.RelativePath);
+                Save(preferences);
+            }
+            catch (IOException error) { Log.Write("saving the order after an import failed: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Log.Write("saving the order after an import failed: " + error.Message); }
             return imported;
         }
 
@@ -459,9 +465,16 @@ namespace CodexOverture
             if (File.Exists(poster))
             {
                 string target = PosterFor(destination);
-                // A rename that only changes case moves the poster onto itself; keep it.
-                if (!string.Equals(target, poster, StringComparison.OrdinalIgnoreCase) && File.Exists(target)) File.Delete(target);
-                File.Move(poster, target);
+                // The poster is only a cache: if it is busy, it is made again later, and the
+                // settings below still follow the new name.
+                try
+                {
+                    // A rename that only changes case moves the poster onto itself; keep it.
+                    if (!string.Equals(target, poster, StringComparison.OrdinalIgnoreCase) && File.Exists(target)) File.Delete(target);
+                    File.Move(poster, target);
+                }
+                catch (IOException error) { Log.Write("moving the poster of " + fileName + " failed: " + error.Message); }
+                catch (UnauthorizedAccessException error) { Log.Write("moving the poster of " + fileName + " failed: " + error.Message); }
             }
 
             var renamed = new Asset(folder, fileName);
