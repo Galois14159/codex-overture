@@ -253,6 +253,23 @@ const steps = [
     const asked = await page(focusKey);
     return [asked, await page('await new Promise(r => setTimeout(r, 4600)); ' + focusKey)];
   }, ['confirm:background:backgrounds/b.png', 'delete:background:backgrounds/b.png']],
+  // A real video for the frame preview: the sample clip, turned into a blob URL as the host does.
+  ['coming back to an intro whose video loaded shows its frame, not 「载入中」', async (page, send) => {
+    const video = 'data:video/mp4;base64,' + fs.readFileSync(path.join(__dirname, 'fixtures', 'sample.mp4')).toString('base64');
+    const two = S(Object.assign({}, state, { intro: 'intros/x.mp4',
+      intros: [Object.assign({}, state.intros[0], { frames: 144, end: 4.8, loop: 10 }), { id: 'intros/z.mp4', name: 'z', video: true, frames: 144, end: 4.8, loop: 5 }] }));
+    await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + two + '); ' +
+      'R.querySelector(\'[data-focus="segment:intro"]\').click(); R.querySelector(".frame-input").focus(); return true;');
+    // x's video arrives and loads.
+    await page('const b = await (await fetch(' + S(video) + ')).blob(); window.__overturePreviewVideoUrl = URL.createObjectURL(b); ' +
+      'window.__overture.menu.setVideo("intros/x.mp4"); await new Promise(r => setTimeout(r, 800)); return true;');
+    const first = await page('return R.querySelector(".preview.frame").classList.contains("loaded");');
+    // Switch to z, whose video never comes, then back to x.
+    await page('window.__overture.menu.setState(' + two.replace('"intro":"intros/x.mp4"', '"intro":"intros/z.mp4"') + '); ' + TICK +
+      'R.querySelector(".frame-input").focus(); ' + TICK + 'R.querySelector(".frame-input").blur(); return true;');
+    await page('window.__overture.menu.setState(' + two + '); ' + TICK + 'R.querySelector(".frame-input").focus(); return true;');
+    return [first, await page(TICK + 'const f = R.querySelector(".preview.frame"); return f.classList.contains("show") && f.classList.contains("loaded");')];
+  }, [true, true]],
   ['the hover preview and the frame preview never show together', async (page, send) => {
     const withIntro = S(Object.assign({}, state, { intro: 'intros/x.mp4',
       intros: [Object.assign({}, state.intros[0], { loop: 10 }), { id: 'intros/y.mp4', name: 'y', video: true, frames: 50, end: 2, loop: 0 }] }));
@@ -274,6 +291,16 @@ const steps = [
       'R.querySelector(".preview.frame").classList.contains("show")];');
     return [frameShown].concat(after, typed);
   }, [true, true, false, false, true]],
+  ['皮肤 docks in the rail above the gear', 'const host = [...document.querySelectorAll("*")].find(e => e.shadowRoot && e.shadowRoot.querySelector(".trigger")); ' +
+    'return [host.parentElement.className, host.nextElementSibling && host.nextElementSibling.querySelector("button").getAttribute("aria-label"), ' +
+    'host.classList.contains("floating")];', ['flex-col', '打开个人资料菜单', false]],
+  ['Shift+Tab from the first control goes back to 皮肤, menu open', async (page, send) => {
+    await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK +
+      'R.querySelector(\'[data-focus="segment:background"]\').focus(); return true;');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+    return page(TICK + 'const t = ' + TRIGGER + '; return [!R.querySelector(".panel").hidden, t.getRootNode().activeElement === t];');
+  }, [true, true]],
   ['Tab from 皮肤 after a mouse open goes into the menu', async (page, send) => {
     await page('if (!R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); await new Promise(r => setTimeout(r, 250)); ' +
       'window.__overture.menu.setState(' + S(state) + '); return true;');
@@ -342,7 +369,10 @@ async function clickAt(send, x, y) {
   await send('Runtime.enable');
   // Headless Edge has no window focus; Codex's window does, and the rename relies on it.
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  await run('document.body.innerHTML = \'<nav><button aria-label="打开个人资料菜单">⚙</button></nav>\'; ' +
+  // Codex's rail as findAnchor knows it, with a control of Codex's after it, so 皮肤 docks in
+  // the rail and tab order runs through Codex as it does there.
+  await run('document.body.innerHTML = \'<aside class="app-shell-left-panel"><div class="flex-col">' +
+    '<div><button aria-label="打开个人资料菜单">⚙</button></div></div></aside><main><button id="codex-last">x</button></main>\'; ' +
     'window.sent = []; window.__overtureHost = text => window.sent.push(JSON.parse(text)); true');
   await run(script + '; true');
   await run('window.__overture.menu.setState(' + S(state) + '); true');

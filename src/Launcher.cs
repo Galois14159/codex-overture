@@ -166,8 +166,20 @@ namespace CodexOverture
                 // The menu must go in even when the background cannot (a file that cannot be read,
                 // a transfer that times out): it is the way to pick another one. A closed socket
                 // fails the menu too, and that still ends the attach.
+                bool skinFailed = false;
                 try { await session.ApplySkinAsync(library.Load(), true); }
-                catch (Exception error) { Log.Write("background not applied: " + error.Message); }
+                catch (Exception error)
+                {
+                    Log.Write("background not applied: " + error.Message);
+                    // The intro waits for the skin before it fades; without one it would hold until its
+                    // 90 s timeout. Codex's own look stands in.
+                    skinFailed = true;
+                }
+                if (skinFailed)
+                {
+                    try { await session.Cdp.EvaluateAsync("(window.__overture=window.__overture||{}).skinApplied=true"); }
+                    catch (Exception error) { Log.Write("marking the skin as done failed: " + error.Message); }
+                }
                 await session.InstallMenuAsync();
                 Log.Write("attached to " + target.Url + Mem());
             }

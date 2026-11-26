@@ -529,7 +529,10 @@
       frameVideoId = item.id;
       frameBubble.classList.remove('loaded');
       frameVideo.src = url;
-    } else if (frameBubble.classList.contains('loaded')) {
+    } else if (frameBubble.classList.contains('loaded') || frameVideo.readyState >= 2) {
+      // Already loaded, maybe while another intro's bubble said 「载入中」: loadeddata will not
+      // come again, so the bubble is marked loaded here.
+      frameBubble.classList.add('loaded');
       frameVideo.currentTime = seekTime(item, frame);
     }
     placeBeside(frameBubble, anchor);
@@ -1281,15 +1284,31 @@
     }
   });
   panel.addEventListener('keydown', function (event) {
+    if (event.key === 'Tab' && event.shiftKey && isFirstStop(panelShadow.activeElement)) {
+      // Before the panel in tab order is the end of Codex, not 皮肤: step back to the button,
+      // which the menu belongs to, and leave the menu open.
+      event.preventDefault();
+      event.stopPropagation();
+      trigger.focus({ preventScroll: true });
+      return;
+    }
     if (event.key !== 'Escape' || drag) return;
     event.preventDefault();
     event.stopPropagation();
     setOpen(false);
     trigger.focus({ preventScroll: true });
   });
+  // The first control Tab reaches in the panel (or the panel itself, after a press on a blank part).
+  function isFirstStop(element) {
+    if (!element || element === panel) return true;
+    var stops = [].filter.call(panel.querySelectorAll('button,input,[tabindex="0"]'), function (node) {
+      return !node.disabled && node.tabIndex >= 0 && node.getClientRects().length > 0;
+    });
+    return stops[0] === element;
+  }
   panel.addEventListener('focusout', function (event) {
     var next = event.relatedTarget;
-    if (next && !panel.contains(next) && next !== host && next !== trigger && menuOpen()) setOpen(false);
+    if (next && !panel.contains(next) && next !== host && next !== trigger && next !== panelHost && menuOpen()) setOpen(false);
   });
   panel.addEventListener('animationend', function () { panel.classList.remove('opening'); });
   function onOutside(event) {
