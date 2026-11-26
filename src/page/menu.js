@@ -316,7 +316,10 @@
     if (!previewing || panel.hidden) return;
     var asset = previewing.asset;
     var url = previews[asset.id];
-    if (url === null && !(asset.video && videoUrls[asset.id])) { hidePreview(); return; }
+    // A video without a thumbnail (Windows cannot read every codec Codex plays, such as
+    // HEVC) is still previewed by playing it.
+    var playable = asset.video && !videoFailed[asset.id];
+    if (url === null && !playable) { hidePreview(); return; }
     stopClip();
     preview.textContent = '';
     if (url) {
@@ -326,7 +329,7 @@
       image.src = url;
       preview.appendChild(image);
     } else if (!(asset.video && videoUrls[asset.id])) {
-      preview.appendChild(element('div', 'wait', '正在生成预览…'));
+      preview.appendChild(element('div', 'wait', url === null ? '正在载入视频…' : '正在生成预览…'));
     }
     if (asset.video) {
       if (videoUrls[asset.id]) startClip();
@@ -343,6 +346,12 @@
   clip.loop = true;
   clip.playsInline = true;
   clip.addEventListener('playing', function () { clip.classList.add('playing'); });
+  // A video Codex cannot play either: keep the thumbnail if there is one, else close.
+  clip.addEventListener('error', function () {
+    if (!clip.getAttribute('src') || !previewing) return;
+    videoFailed[previewing.asset.id] = true;
+    if (!preview.querySelector('img')) hidePreview();
+  });
 
   function startClip() {
     if (!previewing || !previewing.asset.video || !videoUrls[previewing.asset.id]) return;
