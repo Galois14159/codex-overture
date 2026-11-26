@@ -136,7 +136,9 @@ namespace CodexOverture
                         preferences.Strengths[id] = value.Value;
                         library.Save(preferences);
                         await page.ApplySkinAsync(library.Load(), false);
-                        break;
+                        // The page already shows the value; a new state would rebuild the slider
+                        // under the user's next drag or key press.
+                        return;
                     }
                     case "select-intro":
                     {

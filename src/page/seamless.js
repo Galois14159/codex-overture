@@ -17,6 +17,7 @@ function seamlessLoop(first, second, options) {
   var standby = second;
   var ready = false;
   var handing = false;
+  var incoming = null;
   var stopped = false;
   var paused = false;
   var deltas = [];
@@ -41,7 +42,7 @@ function seamlessLoop(first, second, options) {
 
   function handOff(now, step) {
     handing = true;
-    var next = standby;
+    var next = incoming = standby;
     var due = now + step * 1000 - 4;
     next.play().catch(function () {});
     requestAnimationFrame(function swap(time) {
@@ -54,6 +55,11 @@ function seamlessLoop(first, second, options) {
       from.style.opacity = '0';
       lastMedia = -1;
       handing = false;
+      incoming = null;
+      // Paused or resumed meanwhile (Codex minimised, or the card re-created, which pauses a video
+      // taken out of the page): the new active video follows that.
+      if (paused) next.pause();
+      else if (next.paused) next.play().catch(function () {});
       if (options.onSwap) options.onSwap(from, next);
       park(from);
     });
@@ -97,8 +103,12 @@ function seamlessLoop(first, second, options) {
 
   return {
     active: function () { return active; },
-    pause: function () { paused = true; active.pause(); },
-    play: function () { paused = false; return active.play(); },
+    pause: function () { paused = true; active.pause(); if (incoming) incoming.pause(); },
+    play: function () {
+      paused = false;
+      if (incoming) incoming.play().catch(function () {});
+      return active.play();
+    },
     stop: function () {
       stopped = true;
       [first, second].forEach(function (video) {

@@ -271,8 +271,11 @@
     return button;
   }
 
-  // Row editing state survives re-renders; a new state from the host ends it.
+  // Row editing state survives re-renders, typed text included; it ends when the row is gone.
   var editingId = null;
+  var editingDraft = null;
+  // The data-focus key render() should focus next, instead of the one that had the focus.
+  var focusNext = null;
   var confirmId = null;
   var confirmTimer = 0;
   var toastTimer = 0;
@@ -563,13 +566,16 @@
   function renameField(asset, kind) {
     var input = document.createElement('input');
     input.className = 'rename';
-    input.value = asset.name;
+    var fresh = editingDraft === null;
+    input.value = fresh ? asset.name : editingDraft;
     input.maxLength = 80;
     var done = false;
-    function finish(save) {
+    function finish(save, fromKey) {
       if (done) return;
       done = true;
       editingId = null;
+      editingDraft = null;
+      if (fromKey) focusNext = 'row:' + kind + ':' + asset.id;
       var name = input.value.trim();
       if (save && name && name !== asset.name) send('rename-' + kind, { id: asset.id, name: name });
       render();
@@ -579,15 +585,23 @@
       input.addEventListener(type, function (event) {
         event.stopPropagation();
         if (type !== 'keydown') return;
-        if (event.key === 'Enter') { event.preventDefault(); finish(true); }
-        if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+        if (event.key === 'Enter') { event.preventDefault(); finish(true, true); }
+        if (event.key === 'Escape') { event.preventDefault(); finish(false, true); }
       });
     });
     input.addEventListener('click', function (event) { event.stopPropagation(); });
+    input.addEventListener('input', function () { editingDraft = input.value; });
     // Clicking elsewhere keeps the new name, like renaming a chat in Codex. A field that a
-    // re-render took away was not the user's doing, so that blur saves nothing.
-    input.addEventListener('blur', function () { finish(input.isConnected); });
-    setTimeout(function () { input.focus(); input.select(); }, 0);
+    // re-render took away was not the user's doing: its replacement carries on.
+    input.addEventListener('blur', function () {
+      if (!input.isConnected) { done = true; return; }
+      finish(true);
+    });
+    setTimeout(function () {
+      if (!input.isConnected) return;
+      input.focus();
+      if (fresh) input.select();
+    }, 0);
     return input;
   }
 
@@ -612,6 +626,7 @@
     line.setAttribute('data-selected', selected ? 'true' : 'false');
     var id = asset ? asset.id : null;
     if (asset) line.setAttribute('data-id', id);
+    line.setAttribute('data-focus', 'row:' + kind + ':' + (id || ''));
     var badge = element('span', 'badge');
     badge.innerHTML = !asset ? GLYPHS.none : (asset.video ? GLYPHS.video : GLYPHS.image);
     line.appendChild(badge);
@@ -627,6 +642,7 @@
       var tools = element('span', 'tools' + (confirmId === id ? ' confirming' : ''));
       if (confirmId === id) {
         var confirm = element('button', 'confirm', '确认删除');
+        confirm.setAttribute('data-focus', 'confirm:' + kind + ':' + id);
         confirm.type = 'button';
         confirm.addEventListener('click', function (event) {
           event.stopPropagation();
@@ -636,8 +652,15 @@
         });
         tools.appendChild(confirm);
       } else {
-        tools.appendChild(iconButton('tool', GLYPHS.pencil, '改名', function () { editingId = id; dropConfirm(); render(); }));
-        tools.appendChild(iconButton('tool danger', GLYPHS.trash, '删除', function () { askDelete(id); }));
+        var pencil = iconButton('tool', GLYPHS.pencil, '改名', function () { editingId = id; editingDraft = null; dropConfirm(); render(); });
+        pencil.setAttribute('data-focus', 'rename:' + kind + ':' + id);
+        tools.appendChild(pencil);
+        var trash = iconButton('tool danger', GLYPHS.trash, '删除', function () {
+          focusNext = 'confirm:' + kind + ':' + id;
+          askDelete(id);
+        });
+        trash.setAttribute('data-focus', 'delete:' + kind + ':' + id);
+        tools.appendChild(trash);
       }
       line.appendChild(tools);
     }
@@ -667,6 +690,7 @@
   function addRow(label, type) {
     var line = element('div', 'row add');
     line.tabIndex = 0;
+    line.setAttribute('data-focus', 'add:' + type);
     line.setAttribute('role', 'button');
     var badge = element('span', 'badge');
     badge.innerHTML = GLYPHS.plus;
@@ -822,6 +846,7 @@
       var button = element('button', null, option[1]);
       button.type = 'button';
       button.value = option[0];
+      button.setAttribute('data-focus', 'segment:' + option[0]);
       button.addEventListener('click', function () {
         if (button.getAttribute('aria-pressed') === 'true') return;
         show(option[0]);
@@ -864,6 +889,7 @@
     var box = element('span', 'range');
     var range = document.createElement('input');
     range.type = 'range';
+    range.setAttribute('data-focus', 'strength');
     range.min = '0';
     range.max = '100';
     range.value = String(Math.round((state.strength || 0) * 100));
@@ -900,11 +926,13 @@
     var box = element('span', 'range');
     var range = document.createElement('input');
     range.type = 'range';
+    range.setAttribute('data-focus', 'loop-range');
     range.min = '0';
     range.max = String(max);
     range.step = '1';
     var number = document.createElement('input');
     number.type = 'number';
+    number.setAttribute('data-focus', 'loop-number');
     number.className = 'frame-input';
     number.min = '0';
     number.max = String(max);
@@ -986,6 +1014,10 @@
   }
 
   function render() {
+    // Rebuilding drops the focus; the control that had it (or the one asked for) gets it back.
+    var focused = panelShadow.activeElement;
+    var key = focusNext || (focused && panel.contains(focused) ? focused.getAttribute('data-focus') : null);
+    focusNext = null;
     endDrag();
     hidePreview();
     hideFrame();
@@ -1002,6 +1034,25 @@
     scroller.scrollTop = top;
     placeGlow(backgrounds);
     placeGlow(intros);
+    if (key) restoreFocus(key);
+  }
+
+  // A row's buttons fall back to the row (confirm to its delete button first), and a row that
+  // is gone to the selected one of the tab in view.
+  function restoreFocus(key) {
+    var keys = [key];
+    if (key.indexOf('confirm:') === 0) keys.push('delete:' + key.slice(8));
+    keys.push(key.replace(/^(rename|delete|confirm):/, 'row:'));
+    for (var i = 0; i < keys.length; i++) {
+      var target = scroller.querySelector('[data-focus="' + CSS.escape(keys[i]) + '"]');
+      if (target && !target.disabled) { target.focus({ preventScroll: true }); return; }
+    }
+    focusSelected();
+  }
+
+  function focusSelected() {
+    var target = scroller.querySelector('.page[data-tab="' + tab + '"] .row[data-selected="true"]');
+    if (target) target.focus({ preventScroll: true });
   }
 
   function position() {
@@ -1076,7 +1127,25 @@
   });
   trigger.addEventListener('mouseleave', hideHint);
   trigger.addEventListener('pointerdown', hideHint);
-  trigger.addEventListener('click', function () { setOpen(panel.hidden || panel.classList.contains('closing')); });
+  trigger.addEventListener('click', function (event) {
+    var open = panel.hidden || panel.classList.contains('closing');
+    setOpen(open);
+    // Opened from the keyboard: the panel comes after all of Codex in tab order, so the focus
+    // is carried into it.
+    if (open && event.detail === 0) focusSelected();
+  });
+  // Escape closes the menu, back to the button; Tab out of it closes it too.
+  panel.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || drag) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    trigger.focus({ preventScroll: true });
+  });
+  panel.addEventListener('focusout', function (event) {
+    var next = event.relatedTarget;
+    if (next && !panel.contains(next) && next !== host && next !== trigger && menuOpen()) setOpen(false);
+  });
   panel.addEventListener('animationend', function () { panel.classList.remove('opening'); });
   function onOutside(event) {
     var path = event.composedPath();
@@ -1138,7 +1207,11 @@
         after.forEach(function (id) { if (before.indexOf(id) < 0) forgetAsset(id); });
         state = next;
       }
-      editingId = null;
+      // A rename in progress carries on unless its asset is gone.
+      if (editingId !== null && assetIds(state).indexOf(editingId) < 0) {
+        editingId = null;
+        editingDraft = null;
+      }
       dropConfirm();
       if (!panel.hidden) {
         matchCodex();

@@ -97,6 +97,7 @@ namespace CodexOverture.Tests
             Run(new MenuController(library, page, () => IntPtr.Zero), strength);
             Assert.Equal(1.0, library.Load().Strength, "clamped strength");
             Assert.Equal(id + "|1|False", page.Calls[0], "registered without re-evaluating");
+            Assert.True(page.State == null, "no new state: it would rebuild the slider being dragged");
         }
 
         [Test]
