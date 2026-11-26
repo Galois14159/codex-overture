@@ -828,8 +828,15 @@
     setTimeout(function () { document.removeEventListener('click', swallow, true); }, 0);
     if (done.to === done.from) { render(); return; }
     var key = done.kind === 'background' ? 'backgrounds' : 'intros';
-    var assets = (state[key] || []).slice();
-    assets.splice(done.to, 0, assets.splice(done.from, 1)[0]);
+    // By id, from the rows that were dragged: a state from the host may have replaced the list
+    // meanwhile (an asset deleted, say), so positions in it no longer match the screen.
+    var ids = done.rows.map(function (row) { return row.getAttribute('data-id'); });
+    ids.splice(done.to, 0, ids.splice(done.from, 1)[0]);
+    var current = state[key] || [];
+    var byId = {};
+    current.forEach(function (asset) { byId[asset.id] = asset; });
+    var assets = ids.filter(function (id) { return byId[id]; }).map(function (id) { return byId[id]; });
+    current.forEach(function (asset) { if (ids.indexOf(asset.id) < 0) assets.push(asset); });
     state[key] = assets;
     glowAt[done.kind] = null;
     render();
@@ -1014,7 +1021,15 @@
       number.value = String(current);
       if (!wrap.matches(':hover')) hideFrame();
     });
-    number.addEventListener('focus', function () { number.select(); showFrame(item, current, line); });
+    number.addEventListener('focus', function () {
+      // Selected when the user comes to the field. A rebuild handing the focus back mid-typing
+      // puts the caret at the end instead: Chromium starts it before the digits (typing 0
+      // after 12 gave 012), and a number field has no setSelectionRange, but setting its value
+      // moves the caret to the end.
+      if (!rebuilding) number.select();
+      else { var typed = number.value; number.value = ''; number.value = typed; }
+      showFrame(item, current, line);
+    });
     // Keys stay in the field instead of reaching Codex's own shortcuts.
     ['keydown', 'keypress', 'keyup'].forEach(function (type) {
       number.addEventListener(type, function (event) {

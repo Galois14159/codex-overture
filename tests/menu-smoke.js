@@ -67,13 +67,15 @@ const steps = [
     '{ key: "Escape", bubbles: true })); ' + focusKey, 'row:background:backgrounds/a.png'],
   // Chromium sends no click when the pressed element is replaced before the release, so the
   // pressed row must still be in the page then.
-  ['clicking another row mid-rename saves and selects', row('backgrounds/a.png') + '.querySelector(".tool:not(.danger)").click(); ' +
+  ['clicking another row mid-rename saves and selects', 'const mark = window.sent.length; ' +
+    row('backgrounds/a.png') + '.querySelector(".tool:not(.danger)").click(); ' +
     TICK + 'const i = R.querySelector(".rename"); i.focus(); i.value = "a2"; i.dispatchEvent(new Event("input")); ' +
     'const b = ' + row('backgrounds/b.png') + '; const at = { bubbles: true, composed: true, pointerId: 1, button: 0 }; ' +
     'b.dispatchEvent(new PointerEvent("pointerdown", at)); b.focus(); document.dispatchEvent(new PointerEvent("pointerup", at)); ' +
     'if (!b.isConnected) return "the pressed row was replaced"; b.click(); ' + TICK +
-    'const renamed = window.sent.some(m => m.type === "rename-background" && m.name === "a2"); ' +
-    'const chosen = window.sent.filter(m => m.type === "select-background").pop(); ' +
+    'const later = window.sent.slice(mark); ' +
+    'const renamed = later.some(m => m.type === "rename-background" && m.name === "a2"); ' +
+    'const chosen = later.filter(m => m.type === "select-background").pop(); ' +
     'return [renamed, chosen && chosen.id];', [true, 'backgrounds/b.png']],
   ['dragging a row sends the new order', 'const rows = [...R.querySelectorAll(".page[data-tab=background] .row[data-id]")]; ' +
     'const box = rows[1].getBoundingClientRect(); ' +
@@ -83,8 +85,32 @@ const steps = [
     'document.dispatchEvent(new PointerEvent("pointerup", at(-40))); ' + TICK +
     'const sent = window.sent.filter(m => m.type === "reorder").pop(); return sent && sent.ids.join(" ");',
     'backgrounds/b.png backgrounds/a.png'],
+  ['a drag survives the list changing under it', 'window.__overture.menu.setState(' + S(Object.assign({}, state, {
+    backgrounds: state.backgrounds.concat([{ id: 'backgrounds/c.png', name: 'c', video: false, strength: 0.5 }]) })) + '); ' +
+    'const rows = [...R.querySelectorAll(".page[data-tab=background] .row[data-id]")]; ' +
+    'const box = rows[2].getBoundingClientRect(), top = rows[0].getBoundingClientRect(); ' +
+    'const at = y => ({ bubbles: true, composed: true, pointerId: 1, button: 0, clientX: box.x + 20, clientY: y }); ' +
+    'rows[2].dispatchEvent(new PointerEvent("pointerdown", at(box.y + 5))); ' +
+    'for (let y = box.y + 5; y > top.y - 10; y -= 6) document.dispatchEvent(new PointerEvent("pointermove", at(y))); ' +
+    // a deleted while the row is held
+    'window.__overture.menu.setState(' + S(Object.assign({}, state, {
+      backgrounds: [state.backgrounds[1], { id: 'backgrounds/c.png', name: 'c', video: false, strength: 0.5 }] })) + '); ' +
+    'document.dispatchEvent(new PointerEvent("pointerup", at(top.y - 10))); ' + TICK +
+    'const sent = window.sent.filter(m => m.type === "reorder").pop(); ' +
+    'return [sent && sent.ids.join(" "), R.querySelectorAll(".page[data-tab=background] .row[data-id]").length];',
+    ['backgrounds/c.png backgrounds/b.png', 2]],
   ['with 无 the loop start cannot be typed in', 'R.querySelector(\'[data-focus="segment:intro"]\').click(); ' +
     'return R.querySelector(".frame-input").disabled;', true],
+  // Real typing, so the caret position counts: a rebuild mid-typing must not lose or reorder it.
+  ['a loop frame typed across a host state', async (page, send) => {
+    const withIntro = S(Object.assign({}, state, { intro: 'intros/x.mp4', intros: [Object.assign({}, state.intros[0], { frames: 500 })] }));
+    await page('window.__overture.menu.setState(' + withIntro + '); R.querySelector(".frame-input").focus(); return true;');
+    await send('Input.insertText', { text: '12' });
+    await page('window.__overture.menu.setState(' + withIntro + '); return true;');
+    await send('Input.insertText', { text: '0' });
+    return page('await new Promise(r => setTimeout(r, 400)); const saved = window.sent.filter(m => m.type === "loop").pop(); ' +
+      'return [R.querySelector(".frame-input").value, saved && saved.frame];');
+  }, ['120', 120]],
   ['Escape closes the menu', 'R.querySelector(".panel").dispatchEvent(new KeyboardEvent("keydown", ' +
     '{ key: "Escape", bubbles: true })); await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true],
   ['Escape right after a mouse open closes it', 'const t = ' + TRIGGER + '; t.click(); t.focus(); ' +
@@ -138,9 +164,10 @@ const steps = [
   await run('window.__overture.menu.setState(' + S(state) + '); true');
 
   let failed = 0;
+  const page = code => run('(async () => { const R = ' + ROOT + '; ' + code + ' })()');
   for (const [what, code, expected] of steps) {
     let actual;
-    try { actual = await run('(async () => { const R = ' + ROOT + '; ' + code + ' })()'); }
+    try { actual = typeof code === 'function' ? await code(page, send) : await page(code); }
     catch (error) { actual = 'threw ' + error.message.split('\n')[0]; }
     const ok = S(actual) === S(expected);
     if (!ok) failed++;

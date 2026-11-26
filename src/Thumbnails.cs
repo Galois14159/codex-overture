@@ -27,7 +27,8 @@ namespace CodexOverture
         internal async Task<string> GetAsync(string relativePath, bool intro)
         {
             string path = library.Resolve(relativePath, intro);
-            if (path == null) return null;
+            // A file over the limit copied in by hand: not read in full just for a thumbnail.
+            if (path == null || AssetLibrary.TooBig(path)) return null;
             string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks;
             string url;
             if (cache.TryGetValue(key, out url)) return url;

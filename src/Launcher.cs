@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
@@ -44,6 +45,9 @@ namespace CodexOverture
                 catch (Exception error) { Log.Write("intro unavailable: " + error.Message); }
                 try { if (intro != null) poster = PosterMaker.EnsureInChild(intro, TimeSpan.FromSeconds(5), library.PosterFor(intro)); }
                 catch (Exception error) { Log.Write("first frame unavailable: " + error.Message); }
+                // Bringing a running Codex forward starts a second ChatGPT.exe for a moment, which
+                // hands over to the first and exits; the one to watch is the one already there.
+                List<int> running = coldStart ? null : CodexApp.MainProcessIds();
                 uint activated;
                 try
                 {
@@ -60,7 +64,7 @@ namespace CodexOverture
                     return;
                 }
 
-                codexProcessId = await FindCodexProcessAsync(coldStart ? (int)activated : 0);
+                codexProcessId = await FindCodexProcessAsync(coldStart ? (int)activated : 0, running);
                 if (codexProcessId == 0)
                 {
                     Log.Write("Codex process not found");
@@ -98,13 +102,18 @@ namespace CodexOverture
             }
         }
 
-        private static async Task<int> FindCodexProcessAsync(int activated)
+        private static async Task<int> FindCodexProcessAsync(int activated, List<int> running)
         {
             var clock = Stopwatch.StartNew();
             while (clock.Elapsed < TimeSpan.FromSeconds(10))
             {
                 List<int> mains = CodexApp.MainProcessIds();
                 if (mains.Contains(activated)) return activated;
+                if (running != null)
+                {
+                    int before = mains.FirstOrDefault(running.Contains);
+                    if (before != 0) return before;
+                }
                 if (mains.Count > 0) return mains[0];
                 await Task.Delay(100);
             }
@@ -321,8 +330,12 @@ namespace CodexOverture
                 codex.Exited += delegate { app.Dispatcher.BeginInvoke(new Action(() => app.Shutdown())); };
                 if (codex.HasExited) app.Shutdown();
             }
-            catch (ArgumentException)
+            catch (Exception error)
             {
+                // Gone already (ArgumentException), or between the lookup and the watch, where
+                // .NET Framework throws InvalidOperationException or Win32Exception: nothing is
+                // left to serve, and a process left running would hold the single-instance lock.
+                Log.Write("Codex exited before it could be watched: " + error.Message);
                 app.Shutdown();
             }
         }
