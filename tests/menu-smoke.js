@@ -468,10 +468,12 @@ async function clickAt(send, x, y) {
   await run('document.body.innerHTML = \'<aside class="app-shell-left-panel"><div class="flex-col">' +
     '<div><button aria-label="打开个人资料菜单">⚙</button></div></div></aside><main><button id="codex-last">x</button></main>\'; ' +
     'window.sent = []; window.__overtureHost = text => window.sent.push(JSON.parse(text)); ' +
-    // As Codex does: Escape, seen first on window, puts the focus back into Codex. Codex leaves
-    // Escape in its own fields alone, but a field in the menu's shadow root looks like the host.
-    'window.addEventListener("keydown", e => { if (e.key === "Escape" && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) ' +
-    'document.getElementById("codex-last").focus(); }, true); true');
+    // As Codex does (seen in Codex 26.1120): Escape, seen first on window, blurs the focused element
+    // and a moment later focuses Codex's composer. Codex leaves Escape in its own fields alone, but a
+    // field in the menu's shadow root looks like the host to it.
+    'window.addEventListener("keydown", e => { if (e.key !== "Escape" || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return; ' +
+    'let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; ' +
+    'if (a && a.blur) a.blur(); setTimeout(() => document.getElementById("codex-last").focus(), 20); }, true); true');
   await run(script + '; true');
   await run('window.__overture.menu.setState(' + S(state) + '); true');
 

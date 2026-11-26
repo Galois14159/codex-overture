@@ -1327,14 +1327,22 @@
   }
   panel.addEventListener('focusout', function (event) {
     var next = event.relatedTarget;
-    if (!next || panel.contains(next) || next === host || next === trigger || next === panelHost) return;
-    // Not if the focus comes straight back: Codex takes it on Escape before the menu sees the key,
-    // and a cancelled rename hands it back to its row.
-    setTimeout(function () {
-      var active = document.activeElement;
-      if (menuOpen() && active !== host && active !== panelHost) setOpen(false);
-    }, 0);
+    if (!next || panel.contains(next) || next === host || next === trigger || next === panelHost || !menuOpen()) return;
+    // Codex answers Escape, before the menu sees it, by blurring the field and a moment later
+    // focusing its composer. An Escape the menu kept open for (a cancelled rename) takes it back.
+    if (performance.now() - escapedAt < 500) {
+      var back = event.target;
+      setTimeout(function () { if (menuOpen()) (back.isConnected ? back : panel).focus({ preventScroll: true }); }, 0);
+      return;
+    }
+    setOpen(false);
   });
+  // When the last Escape inside the menu was pressed.
+  var escapedAt = -Infinity;
+  function noteEscape(event) {
+    if (event.key === 'Escape' && event.composedPath().indexOf(panelHost) >= 0) escapedAt = performance.now();
+  }
+  window.addEventListener('keydown', noteEscape, true);
   panel.addEventListener('animationend', function () { panel.classList.remove('opening'); });
   function onPointerDown(event) {
     var path = event.composedPath();
@@ -1438,6 +1446,7 @@
       releaseVideos();
       window.removeEventListener('resize', place);
       document.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', noteEscape, true);
       document.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('pointercancel', onPointerUp, true);
       window.removeEventListener('blur', onPointerUp);
