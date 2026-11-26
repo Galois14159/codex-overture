@@ -7,6 +7,8 @@ namespace CodexOverture
 {
     internal static class Program
     {
+        private const string LauncherMutexName = @"Local\CodexOverture.Launcher";
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -19,7 +21,13 @@ namespace CodexOverture
                 if (args.Length == 1 && args[0] == "--uninstall")
                 {
                     int removed = Setup.Uninstall(Setup.ShortcutPaths());
-                    MessageBox.Show("已移除 " + removed + " 个 Codex Overture 快捷方式。\n现在可以删除整个 Codex Overture 文件夹。",
+                    // A launcher still serving Codex keeps its exe in use, and the folder cannot go.
+                    Mutex running;
+                    bool inUse = Mutex.TryOpenExisting(LauncherMutexName, out running);
+                    if (running != null) running.Dispose();
+                    MessageBox.Show("已移除 " + removed + " 个 Codex Overture 快捷方式。\n" + (inUse
+                            ? "Codex 还开着：请先从托盘退出 Codex，再删除整个 Codex Overture 文件夹。"
+                            : "现在可以删除整个 Codex Overture 文件夹。"),
                         "Codex Overture", MessageBoxButton.OK, MessageBoxImage.Information);
                     return 0;
                 }
@@ -28,14 +36,16 @@ namespace CodexOverture
             catch (Exception error)
             {
                 Log.Write("fatal: " + error);
-                MessageBox.Show(error.Message, "Codex Overture", MessageBoxButton.OK, MessageBoxImage.Error);
+                // The system's message may be English or name a path; the log has it.
+                MessageBox.Show("Codex Overture 出了问题，这次没能完成。\n详细信息写在 %TEMP%\\CodexOverture.log。", "Codex Overture",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
                 return 1;
             }
         }
 
         private static int Launch(AssetLibrary library)
         {
-            using (var instance = new Mutex(false, @"Local\CodexOverture.Launcher"))
+            using (var instance = new Mutex(false, LauncherMutexName))
             {
                 if (!TryAcquire(instance))
                 {

@@ -31,6 +31,9 @@ namespace CodexOverture
         private readonly AssetLibrary library;
         private readonly ISkinPage page;
         private readonly Func<IntPtr> codexWindow;
+        // The picker's modal loop keeps handling page messages: a second click on 导入 would open a
+        // second picker inside the first.
+        private bool picking;
         private readonly Thumbnails thumbnails;
 
         internal MenuController(AssetLibrary library, ISkinPage page, Func<IntPtr> codexWindow)
@@ -123,7 +126,7 @@ namespace CodexOverture
                         }
                         preferences.Background = id;
                         library.Save(preferences);
-                        await page.ApplySkinAsync(library.Load(), true);
+                        notice = await ApplyKeptAsync("背景已选好，但这次没能显示出来，下次打开 Codex 时会再试。");
                         break;
                     }
                     case "wallpaper-missing":
@@ -133,7 +136,7 @@ namespace CodexOverture
                     case "layout":
                         preferences.Layout = Json.Str(message, "value");
                         library.Save(preferences);
-                        await page.ApplySkinAsync(library.Load(), true);
+                        notice = await ApplyKeptAsync("铺满方式已保存，但这次没能显示出来，下次打开 Codex 时会再试。");
                         break;
                     case "strength":
                     {
@@ -200,15 +203,36 @@ namespace CodexOverture
             {
                 notice = error.Message;
             }
-            catch (FileNotFoundException error)
-            {
-                notice = error.Message;
-            }
             catch (Exception error)
             {
-                notice = "操作没有完成：" + error.Message;
+                // Our own messages are Chinese and name no paths; the system's may be English, hold a
+                // full path, or come from the page connection. The log keeps the details.
+                Log.Write("menu request " + Json.Str(message, "type") + " failed: " + error);
+                notice = Explain(error);
             }
             await page.SendMenuStateAsync(BuildState(library, library.Load(), notice));
+        }
+
+        private static string Explain(Exception error)
+        {
+            var missing = error as FileNotFoundException;
+            if (missing != null && missing.FileName == null) return error.Message;
+            if (error is UnauthorizedAccessException) return "没有权限读写这个文件，操作没有完成。";
+            if (error is IOException) return "文件正被其他程序使用，请稍后再试。";
+            return "操作没有完成，请再试一次。";
+        }
+
+        // The choice is saved already; a page that cannot show it now says so rather than failing.
+        private async Task<string> ApplyKeptAsync(string notShown)
+        {
+            bool shown = false;
+            try
+            {
+                await page.ApplySkinAsync(library.Load(), true);
+                shown = true;
+            }
+            catch (Exception error) { Log.Write("applying the skin failed: " + error.Message); }
+            return shown ? "" : notShown;
         }
 
         // Previews never show a notice: a missing one just leaves the bubble empty.
@@ -255,6 +279,14 @@ namespace CodexOverture
         }
 
         private string Import(bool video)
+        {
+            if (picking) return "";
+            picking = true;
+            try { return ImportPicked(video); }
+            finally { picking = false; }
+        }
+
+        private string ImportPicked(bool video)
         {
             var picker = new OpenFileDialog
             {

@@ -48,6 +48,8 @@ const withB = Object.assign({}, state, { background: 'backgrounds/b.png' });
 const ROOT = "[...document.querySelectorAll('*')].find(e => e.shadowRoot && e.shadowRoot.querySelector('.panel')).shadowRoot";
 const TRIGGER = "[...document.querySelectorAll('*')].find(e => e.shadowRoot && e.shadowRoot.querySelector('.trigger')).shadowRoot.querySelector('.trigger')";
 const TICK = 'await new Promise(r => setTimeout(r, 30));';
+// Whether an element can be seen: hidden either by display or by being collapsed and transparent.
+const SEEN = 'const seen = e => { const c = getComputedStyle(e); return c.display !== "none" && c.opacity !== "0"; }; ';
 const focusKey = 'const a = R.activeElement; return a && a.getAttribute("data-focus");';
 const row = id => 'R.querySelector(\'.row[data-id="' + id + '"]\')';
 
@@ -69,16 +71,36 @@ const steps = [
     await page('window.__overture.menu.setState(' + S(withB) + '); return true;');
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
     return page(TICK + 'const b = ' + row('backgrounds/b.png') + '; ' +
-      'return [getComputedStyle(b.querySelector(".check")).display, getComputedStyle(b.querySelector(".tools")).display];');
-  }, ['flex', 'none']],
+      'return [seen(b.querySelector(".check")), seen(b.querySelector(".tools"))];');
+  }, [true, false]],
   ['Tab onto a row shows its rename and delete buttons', async (page, send) => {
     await page('R.querySelector(\x27[data-focus="row:background:"]\x27).focus(); return true;');
     const key = type => send('Input.dispatchKeyEvent', { type: type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await key('rawKeyDown');
     await key('keyUp');
     return page('const a = R.activeElement; return [a && a.getAttribute("data-focus"), ' +
-      'getComputedStyle(a.closest(".row").querySelector(".tools")).display];');
-  }, ['row:background:backgrounds/a.png', 'flex']],
+      'seen(a.closest(".row").querySelector(".tools"))];');
+  }, ['row:background:backgrounds/a.png', true]],
+  ['a mouse click after the keyboard drops the focus ring', async (page, send) => {
+    await page(row('backgrounds/a.png') + '.focus(); return true;');
+    const box = await page('const b = ' + row('backgrounds/a.png') + '.getBoundingClientRect(); return [b.x + 30, b.y + b.height / 2];');
+    const ring = await page('return R.activeElement.matches(":focus-visible");');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box[0], y: box[1] });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box[0], y: box[1], button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box[0], y: box[1], button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
+    const after = await page(TICK + 'return [Boolean(R.activeElement && R.activeElement.matches(":focus-visible")), ' +
+      'seen(' + row('backgrounds/a.png') + '.querySelector(".tools"))];');
+    return [ring].concat(after);
+  }, [true, false, false]],
+  ['Tab again reaches the rename button', async (page, send) => {
+    await page('R.querySelector(\'[data-focus="row:background:"]\').focus(); return true;');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    return page('const a = R.activeElement; return a && a.getAttribute("data-focus");');
+  }, 'rename:background:backgrounds/a.png'],
   ['clicking a row sends the selection', 'window.__overture.menu.setState(' + S(state) + '); ' +
     'const r = ' + row('backgrounds/b.png') + '; r.focus(); r.click(); ' +
     'return window.sent.some(m => m.type === "select-background" && m.id === "backgrounds/b.png");', true],
@@ -149,6 +171,35 @@ const steps = [
     return page('await new Promise(r => setTimeout(r, 400)); const saved = window.sent.filter(m => m.type === "loop").pop(); ' +
       'return [R.querySelector(".frame-input").value, saved && saved.frame];');
   }, ['120', 120]],
+  // The slider moved with an arrow key: no pointer release or mouse leave closes the frame then.
+  ['the loop frame preview closes when the tab changes', async (page, send) => {
+    await page('R.querySelector(\'[data-focus="loop-range"]\').focus(); return true;');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    return page(TICK + 'const shown = R.querySelector(".preview.frame").classList.contains("show"); ' +
+      'R.querySelector(\'[data-focus="segment:background"]\').click(); ' + TICK +
+      'return [shown, R.querySelector(".preview.frame").classList.contains("show")];');
+  }, [true, false]],
+  ['with 无 the layout and strength cannot be changed', 'window.__overture.menu.setState(' +
+    S(Object.assign({}, state, { background: null })) + '); ' +
+    'return [R.querySelector(\'[data-focus="strength"]\').disabled, ' +
+    '[...R.querySelectorAll(\'[data-focus^="segment:card"],[data-focus^="segment:window"]\')].every(b => b.disabled)];', [true, true]],
+  ['Enter on a rename keeps the focus on the renamed row', async (page, send) => {
+    await page('window.__overture.menu.setState(' + S(state) + '); ' + row('backgrounds/b.png') +
+      '.querySelector(".tool:not(.danger)").click(); return true;');
+    await page(TICK + 'const i = R.querySelector(".rename"); i.focus(); i.select(); return true;');
+    await send('Input.insertText', { text: 'b2' });
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    const renamed = Object.assign({}, state, { backgrounds: [state.backgrounds[0], { id: 'backgrounds/b2.png', name: 'b2', video: false, strength: 0.5 }] });
+    return page('window.__overture.menu.setState(' + S(renamed) + '); ' + TICK + focusKey);
+  }, 'row:background:backgrounds/b2.png'],
+  ['a notice moves with the panel when the list grows', 'window.__overture.menu.setState(' +
+    S(Object.assign({}, state, { message: '已删除' })) + '); ' +
+    'window.__overture.menu.setState(' + S(Object.assign({}, state, { backgrounds: state.backgrounds.concat([
+      { id: 'backgrounds/c.png', name: 'c', video: false, strength: 0.5 }, { id: 'backgrounds/d.png', name: 'd', video: false, strength: 0.5 }]) })) + '); ' + TICK +
+    'const t = R.querySelector(".toast").getBoundingClientRect(), p = R.querySelector(".panel").getBoundingClientRect(); ' +
+    'return t.bottom <= p.top || t.left >= p.right;', true],
   ['Escape closes the menu', 'R.querySelector(".panel").dispatchEvent(new KeyboardEvent("keydown", ' +
     '{ key: "Escape", bubbles: true })); await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true],
   ['Escape right after a mouse open closes it', 'const t = ' + TRIGGER + '; t.click(); t.focus(); ' +
@@ -203,7 +254,7 @@ const steps = [
   await run('window.__overture.menu.setState(' + S(state) + '); true');
 
   let failed = 0;
-  const page = code => run('(async () => { const R = ' + ROOT + '; ' + code + ' })()');
+  const page = code => run('(async () => { const R = ' + ROOT + '; ' + SEEN + code + ' })()');
   for (const [what, code, expected] of steps) {
     let actual;
     try { actual = typeof code === 'function' ? await code(page, send) : await page(code); }

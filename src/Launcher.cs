@@ -59,7 +59,8 @@ namespace CodexOverture
                 {
                     // Marshal.ThrowExceptionForHR maps some failures to other types than COMException.
                     Log.Write("activation failed: " + error.Message);
-                    MessageBox.Show("没能打开 Codex：" + error.Message, "Codex Overture", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show("没能打开 Codex。请确认 Codex 已从 Microsoft Store 安装好，再试一次。\n详细信息写在 %TEMP%\\CodexOverture.log。",
+                        "Codex Overture", MessageBoxButton.OK, MessageBoxImage.Error);
                     app.Shutdown();
                     return;
                 }

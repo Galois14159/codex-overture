@@ -101,6 +101,20 @@ namespace CodexOverture.Tests
         }
 
         [Test]
+        private static void ASystemErrorShowsAPlainNoticeWithoutThePath()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            var page = new FakePage();
+            string path = Path.Combine(library.Root, "backgrounds", "sea.png");
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                Run(new MenuController(library, page, () => IntPtr.Zero), Message("delete-background", "id", id));
+            string notice = (string)page.State["message"];
+            Assert.Equal("文件正被其他程序使用，请稍后再试。", notice, "plain notice");
+            Assert.True(File.Exists(path), "not deleted");
+        }
+
+        [Test]
         private static void AnOversizedBackgroundCopiedInByHandCannotBeChosen()
         {
             string id;

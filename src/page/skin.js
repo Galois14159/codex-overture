@@ -42,7 +42,16 @@
   if (M.skinMedia && M.skinMediaListener) M.skinMedia.removeEventListener('change', M.skinMediaListener);
   if (M.stickyListener) { document.removeEventListener('scroll', M.stickyListener, true); M.stickyListener = null; }
   if (M.visibilityListener) { document.removeEventListener('visibilitychange', M.visibilityListener); M.visibilityListener = null; }
+  // A re-run for the same background (layout or strength changed) is not its first appearance:
+  // no fade, and a video goes on from where it was.
+  var sameBackground = Boolean(config.background) && M.layerBackground === config.background &&
+    Boolean(document.getElementById(LAYER_ID));
+  var resumeAt = 0;
+  if (sameBackground && M.wallpaperLooper) {
+    try { resumeAt = M.wallpaperLooper.active().currentTime || 0; } catch (e) {}
+  }
   if (M.wallpaperLooper) { M.wallpaperLooper.stop(); M.wallpaperLooper = null; }
+  M.layerBackground = config.background || null;
 
   // The image lives on its own layer, so the strength slider only changes that layer's
   // opacity. A custom property on <html> would restyle all of Codex on every slider step.
@@ -79,7 +88,7 @@
   // page scrolls they get Codex's own colour back. (backdrop-filter does not render here.)
   var STICKY = '[data-sticky]::before{background-color:transparent !important;transition:background-color .15s;}' +
     '[data-sticky][data-overture-stuck]::before{background-color:var(--overture-base) !important;}';
-  // The first time the layer appears it fades in; animating from 0 ends on the strength opacity.
+  // A new background fades in; animating from 0 ends on the strength opacity.
   var FADE = '@keyframes overture-wallpaper-in{from{opacity:0;}}' +
     '#' + LAYER_ID + '.fresh{animation:overture-wallpaper-in .6s ease-out;}';
   var layerLook = 'pointer-events:none;will-change:opacity;' +
@@ -107,7 +116,7 @@
   layer.id = LAYER_ID;
   layer.setAttribute('aria-hidden', 'true');
   M.wallpaperLayer = layer;
-  layer.className = 'fresh';
+  if (!sameBackground) layer.className = 'fresh';
   layer.addEventListener('animationend', function () { layer.classList.remove('fresh'); });
   if (window.__overtureWallpaperKey !== config.background || !window.__overtureWallpaperUrl) {
     // After a page reload the file is gone; ask for it again. The host re-runs this script.
@@ -124,6 +133,7 @@
       layer.appendChild(video);
       return video;
     });
+    if (resumeAt > 0) copies[0].currentTime = resumeAt;
     var looper = M.wallpaperLooper = seamlessLoop(copies[0], copies[1], { loopStart: 0, end: config.videoEnd });
     // Nothing to watch while Codex is minimised or in the tray.
     M.visibilityListener = function () {

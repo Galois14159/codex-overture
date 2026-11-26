@@ -49,6 +49,7 @@
     '.trigger{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:36px;height:36px;' +
       'border-radius:8px;cursor:pointer;font:inherit;font-size:14px;color:inherit;opacity:.5;transition:opacity .15s,background-color .15s;}' +
     '.trigger:hover,.trigger[aria-expanded="true"]{opacity:1;background:var(--hover);}' +
+    '.trigger:focus-visible{opacity:1;box-shadow:0 0 0 1px var(--focus);}' +
     '.trigger .label{display:none;}' +
     ':host(.floating) .trigger .label{display:inline;margin-left:6px;}' +
     ':host(.floating) .trigger{width:auto;height:auto;padding:8px 14px;border-radius:999px;opacity:1;' +
@@ -108,10 +109,13 @@
     '.badge{flex:none;display:flex;color:var(--muted);}' +
     '.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
     '.check{flex:none;display:flex;}' +
-    '.tools{flex:none;display:none;gap:2px;}' +
+    // Collapsed rather than display:none, so Tab can still reach them: a button that is hidden
+    // while the focus moves to it drops the focus out of the menu.
+    // The negative margin takes back the row's gap, so a collapsed set leaves the name its room.
+    '.tools{flex:none;display:flex;gap:2px;width:0;margin-left:-8px;overflow:hidden;opacity:0;}' +
     // Keyboard focus only (:focus-visible): a mouse click focuses the row too, and the selected
     // row would keep its tools instead of the check after the mouse left.
-    '.row:hover .tools,.row:focus-visible .tools,.row:has(:focus-visible) .tools,.tools.confirming{display:flex;}' +
+    '.row:hover .tools,.row:focus-visible .tools,.row:has(:focus-visible) .tools,.tools.confirming{width:auto;margin-left:0;overflow:visible;opacity:1;}' +
     // While the tools show, they take the check's place, so 删除 is always the last icon.
     '.row:hover .tools ~ .check,.row:focus-visible .tools ~ .check,.row:has(:focus-visible) .tools ~ .check,' +
       '.tools.confirming ~ .check{display:none;}' +
@@ -121,6 +125,8 @@
     // 删除 is red like Codex's own destructive items.
     '.tool.danger{color:var(--danger);}' +
     '.tool.danger:hover{color:var(--danger);background:var(--danger-hover);}' +
+    // all:unset removed the browser's focus ring; keyboard users need to see where they are.
+    '.tool:focus-visible,.confirm:focus-visible,.segments button:focus-visible{box-shadow:0 0 0 1px var(--focus);}' +
     '.confirm{all:unset;box-sizing:border-box;cursor:pointer;font-size:12px;color:#fff;padding:1px 8px;border-radius:6px;background:var(--danger-solid);}' +
     '.confirm:hover{background:var(--danger-solid-hover);}' +
     '.rename{flex:1;min-width:0;box-sizing:border-box;height:24px;font:inherit;color:inherit;padding:0 7px;outline:none;' +
@@ -279,15 +285,17 @@
   var editingDraft = null;
   // The data-focus key render() should focus next, instead of the one that had the focus.
   var focusNext = null;
+  // A row being renamed keeps the focus under its new id once the host's state lists it.
+  var renamedFocus = null;
   var confirmId = null;
   var confirmTimer = 0;
   var toastTimer = 0;
 
   // Notices from the host (imported, renamed, deleted, errors) show for a few seconds, left-aligned
   // above the panel; beside it when the panel reaches the top of the window.
-  function showToast(text) {
-    clearTimeout(toastTimer);
-    toast.textContent = text;
+  // Above the panel, or beside it when there is no room. Placed again whenever the panel is,
+  // since a list that grows while the notice shows would slide under it.
+  function placeToast() {
     var box = panel.getBoundingClientRect();
     if (box.top - 10 - toast.offsetHeight >= 8) {
       toast.style.left = box.left + 'px';
@@ -296,6 +304,12 @@
       toast.style.left = (box.right + 10) + 'px';
       toast.style.bottom = (innerHeight - box.bottom) + 'px';
     }
+  }
+
+  function showToast(text) {
+    clearTimeout(toastTimer);
+    toast.textContent = text;
+    placeToast();
     toast.classList.remove('show');
     void toast.offsetWidth;
     toast.classList.add('show');
@@ -611,7 +625,13 @@
       editingDraft = null;
       if (fromKey) focusNext = 'row:' + kind + ':' + asset.id;
       var name = input.value.trim();
-      if (save && name && name !== asset.name) send('rename-' + kind, { id: asset.id, name: name });
+      if (save && name && name !== asset.name) {
+        // The host keeps the folder and the extension; the row comes back under that id.
+        var dot = asset.id.lastIndexOf('.');
+        var renamedId = asset.id.slice(0, asset.id.indexOf('/') + 1) + name + (dot > 0 ? asset.id.slice(dot) : '');
+        renamedFocus = { from: 'row:' + kind + ':' + asset.id, to: 'row:' + kind + ':' + renamedId };
+        send('rename-' + kind, { id: asset.id, name: name });
+      }
       renderSoon();
     }
     // Keys stay in the field instead of reaching Codex's own shortcuts.
@@ -929,10 +949,13 @@
   function layoutControl() {
     var wrap = element('div', 'control' + (state.background ? '' : ' disabled'));
     wrap.appendChild(element('span', 'label', '铺满方式'));
-    wrap.appendChild(segmented([['card', '聊天区'], ['window', '窗口']], state.layout || 'card', function (value) {
+    var segments = segmented([['card', '聊天区'], ['window', '窗口']], state.layout || 'card', function (value) {
       state.layout = value;
       send('layout', { value: value });
-    }));
+    });
+    // With 无 there is no background to lay out; disabled also keeps the keyboard off it.
+    if (!state.background) segments.querySelectorAll('button').forEach(function (button) { button.disabled = true; });
+    wrap.appendChild(segments);
     return wrap;
   }
 
@@ -946,6 +969,7 @@
     range.min = '0';
     range.max = '100';
     range.value = String(Math.round((state.strength || 0) * 100));
+    range.disabled = !state.background;
     var readout = element('span', 'value');
     function show() {
       range.style.setProperty('--fill', range.value + '%');
@@ -1025,6 +1049,8 @@
 
     var dragging = false;
     range.addEventListener('input', function () { set(Number(range.value)); });
+    // Moved with the arrow keys, then left: no pointer release or mouse leave closes the frame.
+    range.addEventListener('blur', function () { if (!dragging && !wrap.matches(':hover')) hideFrame(); });
     range.addEventListener('pointerdown', function () {
       dragging = true;
       document.addEventListener('pointerup', function () {
@@ -1064,6 +1090,9 @@
 
   function showTab(value) {
     tab = value;
+    // Bubbles beside the panel belong to the page being left.
+    hideFrame();
+    hidePreview();
     try { localStorage.setItem(TAB_KEY, value); } catch (e) {}
     scroller.querySelectorAll('.page').forEach(function (page) {
       page.setAttribute('aria-hidden', page.getAttribute('data-tab') === value ? 'false' : 'true');
@@ -1110,6 +1139,7 @@
     scroller.scrollTop = top;
     placeGlow(backgrounds);
     placeGlow(intros);
+    if (toast.classList.contains('show')) placeToast();
     if (key) restoreFocus(key);
   }
 
@@ -1117,13 +1147,13 @@
   // is gone to the selected one of the tab in view.
   function restoreFocus(key) {
     var keys = [key];
-    if (key.indexOf('confirm:') === 0) keys.push('delete:' + key.slice(8));
+    if (renamedFocus && key === renamedFocus.from) keys.push(renamedFocus.to);
     keys.push(key.replace(/^(rename|delete|confirm):/, 'row:'));
     for (var i = 0; i < keys.length; i++) {
       var target = scroller.querySelector('[data-focus="' + window.CSS.escape(keys[i]) + '"]');
       if (!target || target.disabled) continue;
       target.focus({ preventScroll: true });
-      // Hidden ones (a row's tools off hover) do not take it; the next key is tried.
+      // One that cannot take it is passed over for the next key.
       if (panelShadow.activeElement === target) return;
     }
     focusSelected();
@@ -1148,6 +1178,7 @@
       panel.style.top = (rect.bottom + 10) + 'px';
       panel.style.setProperty('--origin', originX + ' 0');
     }
+    if (toast.classList.contains('show')) placeToast();
   }
 
   // Colours come from Codex's theme variables; the font and colour scheme are copied, since
@@ -1237,7 +1268,13 @@
     if (!panel.hidden && path.indexOf(host) < 0 && path.indexOf(panelHost) < 0) setOpen(false);
   }
   document.addEventListener('pointerdown', onOutside, true);
-  function onPointerDown(event) { pointerHeld = event.composedPath().indexOf(panelHost) >= 0; }
+  function onPointerDown(event) {
+    pointerHeld = event.composedPath().indexOf(panelHost) >= 0;
+    // The mouse takes over from the keyboard: a control the keyboard had focused would keep its
+    // ring (and a row its buttons) through a click on it. Text fields keep their focus.
+    var focused = panelShadow.activeElement;
+    if (pointerHeld && focused && focused.tagName !== 'INPUT' && focused.matches(':focus-visible')) focused.blur();
+  }
   function onPointerUp() {
     pointerHeld = false;
     // After the click: pointerup, mouseup and click run in one task.
@@ -1316,6 +1353,7 @@
         renderSoon();
         position();
         if (state.message) showToast(state.message);
+        renamedFocus = null;
       }
     },
     dispose: function () {
