@@ -22,7 +22,6 @@ namespace CodexOverture
         private readonly IntPtr owner;
         private readonly DispatcherTimer follow;
         private IntPtr handle;
-        private NativeMethods.Rect position;
 
         internal CoverWindow(IntPtr owner, string posterPath)
         {
@@ -102,12 +101,14 @@ namespace CodexOverture
                     Bottom = origin.Y + area.Bottom
                 };
             }
-            if (area.Left == position.Left && area.Top == position.Top
-                && area.Right == position.Right && area.Bottom == position.Bottom)
+            // Compared with where the cover really is: moving onto a screen with another scale
+            // makes WPF resize it by that ratio afterwards, and the next tick puts it right.
+            NativeMethods.Rect now;
+            if (NativeMethods.GetWindowRect(handle, out now) && area.Left == now.Left && area.Top == now.Top
+                && area.Right == now.Right && area.Bottom == now.Bottom)
                 return;
-            if (NativeMethods.SetWindowPos(handle, IntPtr.Zero, area.Left, area.Top,
-                    area.Right - area.Left, area.Bottom - area.Top, NativeMethods.SwpNoZOrderNoActivate))
-                position = area;
+            NativeMethods.SetWindowPos(handle, IntPtr.Zero, area.Left, area.Top,
+                area.Right - area.Left, area.Bottom - area.Top, NativeMethods.SwpNoZOrderNoActivate);
         }
 
         private static BitmapSource Load(string path)

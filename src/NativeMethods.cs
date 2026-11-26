@@ -89,6 +89,9 @@ namespace CodexOverture
         internal static extern bool IsIconic(IntPtr window);
 
         [DllImport("user32.dll")]
+        internal static extern bool GetWindowRect(IntPtr window, out Rect rect);
+
+        [DllImport("user32.dll")]
         internal static extern bool GetClientRect(IntPtr window, out Rect rect);
 
         [DllImport("user32.dll")]

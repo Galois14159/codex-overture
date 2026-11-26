@@ -153,7 +153,11 @@ namespace CodexOverture
                 page = session;
                 targetId = target.Id;
                 menu = new MenuController(library, session, () => CodexApp.FindMainWindow(codexProcessId));
-                await session.ApplySkinAsync(library.Load(), true);
+                // The menu must go in even when the background cannot (a file that cannot be read,
+                // a transfer that times out): it is the way to pick another one. A closed socket
+                // fails the menu too, and that still ends the attach.
+                try { await session.ApplySkinAsync(library.Load(), true); }
+                catch (Exception error) { Log.Write("background not applied: " + error.Message); }
                 await session.InstallMenuAsync();
                 Log.Write("attached to " + target.Url + Mem());
             }

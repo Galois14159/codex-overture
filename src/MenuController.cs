@@ -94,7 +94,7 @@ namespace CodexOverture
                         // missing video rather than a notice.
                         string id = Json.Str(message, "id");
                         string path = library.Resolve(id, Json.Str(message, "kind") == "intro");
-                        if (path != null && !AssetLibrary.IsVideo(path)) path = null;
+                        if (path != null && (!AssetLibrary.IsVideo(path) || AssetLibrary.TooBig(path))) path = null;
                         bool sent = false;
                         try
                         {
