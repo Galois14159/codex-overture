@@ -451,7 +451,8 @@
     if (!menuOpen() || assetIds(state).indexOf(id) < 0) {
       // Closed meanwhile, or the asset was renamed or deleted while its video travelled.
       if (url) URL.revokeObjectURL(url);
-      if (!menuOpen()) videoWanted = null;
+      if (!menuOpen()) { videoWanted = null; return; }
+      fetchWanted();
       return;
     }
     if (url) {
@@ -469,6 +470,11 @@
     }
     if (looped && looped.item.id === id) showFrame(looped.item, looped.frame, looped.anchor);
     if (previewing && previewing.asset.id === id) showPreview();
+    fetchWanted();
+  }
+
+  // The video asked for while another one travelled, if it is still wanted.
+  function fetchWanted() {
     var next = videoWanted;
     videoWanted = null;
     if (next && ((looped && looped.item.id === next.id) || (previewing && previewing.asset.id === next.id))) wantVideo(next.id, next.kind);
@@ -674,7 +680,9 @@
         confirm.type = 'button';
         confirm.addEventListener('click', function (event) {
           event.stopPropagation();
-          // A double click or a repeated Enter would ask again for a file already gone.
+          // A double click or a repeated Enter would ask again for a file already gone. The
+          // focus goes to the row first: a disabled button drops it out of the menu.
+          line.focus({ preventScroll: true });
           confirm.disabled = true;
           confirmId = null;
           clearTimeout(confirmTimer);
@@ -956,6 +964,8 @@
   function loopControl() {
     var item = null;
     (state.intros || []).forEach(function (intro) { if (intro.id === state.intro) item = intro; });
+    // A frame still being dragged or typed when a new state arrived is what the control shows.
+    if (item && pendingLoop && pendingLoop.id === item.id) item.loop = pendingLoop.frame;
     var max = item ? item.frames : 0;
     var wrap = element('div', 'loop' + (max > 0 ? '' : ' disabled'));
     var line = element('div', 'control');

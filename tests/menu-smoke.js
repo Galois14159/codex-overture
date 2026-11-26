@@ -16,6 +16,9 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'overture-smoke-'));
 const edge = spawn(edgePath, ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + profile,
   '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
 edge.on('error', error => { console.log('FAIL menu smoke test: Edge did not start: ' + error.message); finish(1); });
+// Edge going away mid-run would otherwise leave nothing pending, and node would exit with 0.
+edge.on('exit', () => { if (!finishing) { console.log('FAIL menu smoke test: Edge exited during the run'); finish(1); } });
+let finishing = false;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // Ends the run if Edge stops answering, rather than hanging the build.
 setTimeout(() => { console.log('FAIL menu smoke test: timed out'); finish(1); }, 60000).unref();
@@ -155,6 +158,7 @@ const steps = [
     socket.onopen = resolve;
     socket.onerror = () => reject(new Error('could not connect to Edge'));
   });
+  socket.onclose = () => { if (!finishing) { console.log('FAIL menu smoke test: the connection to Edge closed'); finish(1); } };
   await send('Runtime.enable');
   // Headless Edge has no window focus; Codex's window does, and the rename relies on it.
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -177,11 +181,15 @@ const steps = [
     failed++;
     console.log('FAIL menu: errors in the page: ' + errors.map(e => e.split('\n')[0]).join(' | '));
   }
+  finishing = true;
   socket.close();
   return failed;
 })().then(failed => { finish(failed ? 1 : 0); }, error => { console.log('FAIL menu smoke test: ' + error.message); finish(1); });
 
 function finish(code) {
+  if (finish.called) return;
+  finish.called = true;
+  finishing = true;
   edge.kill();
   setTimeout(() => {
     try { fs.rmSync(profile, { recursive: true, force: true }); } catch (error) { }
