@@ -344,6 +344,20 @@ const steps = [
     return [editing].concat(await page('await new Promise(r => setTimeout(r, 250)); ' +
       'return [R.querySelector(".panel").hidden, Boolean(R.querySelector(".rename")), window.sent.some(m => m.type === "rename-background")];'));
   }, [true, false, false, false]],
+  ['Escape during a drag cancels it; the next Escape closes the menu', async (page, send) => {
+    await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + S(state) + '); ' +
+      'R.querySelector(\'[data-focus="segment:background"]\').click(); window.sent = []; return true;');
+    const box = await page('const b = ' + row('backgrounds/a.png') + '.getBoundingClientRect(); return [b.x + 30, b.y + b.height / 2];');
+    const mouse = (type, y) => send('Input.dispatchMouseEvent', { type: type, x: box[0], y: y, button: 'left', clickCount: 1 });
+    await mouse('mouseMoved', box[1]);
+    await mouse('mousePressed', box[1]);
+    await mouse('mouseMoved', box[1] + 20);
+    await press(send, 'Escape', 27);
+    await mouse('mouseReleased', box[1] + 20);
+    const kept = await page('await new Promise(r => setTimeout(r, 250)); return [!R.querySelector(".panel").hidden, window.sent.some(m => m.type === "reorder")];');
+    await press(send, 'Escape', 27);
+    return kept.concat(await page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;'));
+  }, [true, false, true]],
   ['Tab in a rename saves it and keeps the focus in the menu', async (page, send) => {
     await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + S(state) + '); ' +
       'R.querySelector(\'[data-focus="segment:background"]\').click(); window.sent = []; ' + row('backgrounds/b.png') +

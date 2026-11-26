@@ -910,6 +910,9 @@
     event.stopPropagation();
     event.preventDefault();
     cancelDrag();
+    // Codex blurred the row on this Escape and is about to focus its composer: with the focus back
+    // in the menu, that is taken back as after a cancelled rename, and the next Escape closes.
+    if (!panelShadow.activeElement) panel.focus({ preventScroll: true });
   }
 
   function cancelDrag() {
