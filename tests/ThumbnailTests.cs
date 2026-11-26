@@ -39,6 +39,47 @@ namespace CodexOverture.Tests
             Assert.Equal(240, frame.PixelHeight, "keeps the aspect ratio");
         }
 
+        // A phone photo: the pixels are stored sideways, with an EXIF orientation saying how to turn
+        // them. Chromium shows the background turned; the thumbnail must match it.
+        private static void WriteJpeg(string path, int width, int height, ushort orientation)
+        {
+            // The stored left half is white, so the turn can be told from a mirror or the other way.
+            var pixels = new byte[width * height * 4];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width / 2; x++)
+                    for (int c = 0; c < 3; c++) pixels[(y * width + x) * 4 + c] = 255;
+            BitmapSource image = BitmapSource.Create(width, height, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, pixels, width * 4);
+            var metadata = new BitmapMetadata("jpg");
+            metadata.SetQuery("/app1/ifd/{ushort=274}", orientation);
+            var encoder = new JpegBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image, null, metadata, null));
+            using (FileStream file = File.Create(path)) encoder.Save(file);
+        }
+
+        private static int Brightness(BitmapSource image, int x, int y)
+        {
+            var converted = new FormatConvertedBitmap(image, System.Windows.Media.PixelFormats.Bgr32, null, 0);
+            var pixel = new byte[4];
+            converted.CopyPixels(new System.Windows.Int32Rect(x, y, 1, 1), pixel, 4, 0);
+            return (pixel[0] + pixel[1] + pixel[2]) / 3;
+        }
+
+        [Test]
+        private static void PhonePhotosAreTurnedUpright()
+        {
+            string root = TestFiles.TempRoot();
+            Directory.CreateDirectory(Path.Combine(root, "backgrounds"));
+            WriteJpeg(Path.Combine(root, "backgrounds", "portrait.jpg"), 40, 20, 6);
+            WriteJpeg(Path.Combine(root, "backgrounds", "plain.jpg"), 40, 20, 1);
+            var thumbnails = new Thumbnails(new AssetLibrary(root));
+            BitmapFrame portrait = Decode(Wait(thumbnails.GetAsync("backgrounds/portrait.jpg", false)));
+            Assert.Equal(20, portrait.PixelWidth, "turned a quarter: width");
+            Assert.Equal(40, portrait.PixelHeight, "turned a quarter: height");
+            // Orientation 6 turns clockwise: the stored left half ends up on top.
+            Assert.True(Brightness(portrait, 10, 5) > 200 && Brightness(portrait, 10, 35) < 50, "turned clockwise");
+            Assert.Equal(40, Decode(Wait(thumbnails.GetAsync("backgrounds/plain.jpg", false))).PixelWidth, "upright already");
+        }
+
         [Test]
         private static void SmallImagesKeepTheirSize()
         {

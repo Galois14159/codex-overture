@@ -86,6 +86,11 @@ namespace CodexOverture
 
         private void FollowOwner()
         {
+            // Closing Codex to the tray hides its window, and Windows only hides owned windows
+            // along with a minimised owner, so the cover would stay on the desktop.
+            bool shown = NativeMethods.IsWindowVisible(owner);
+            if (shown != (Visibility == Visibility.Visible)) Visibility = shown ? Visibility.Visible : Visibility.Hidden;
+            if (!shown) return;
             NativeMethods.Rect area;
             if (NativeMethods.DwmGetWindowAttribute(owner, NativeMethods.DwmaExtendedFrameBounds, out area,
                     Marshal.SizeOf(typeof(NativeMethods.Rect))) != 0
