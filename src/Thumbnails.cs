@@ -121,6 +121,9 @@ namespace CodexOverture
             {
                 try { done.SetResult(work()); }
                 catch (Exception error) { done.SetException(error); }
+                // WPF imaging gives the thread a Dispatcher with a hidden window, which a thread
+                // that just ends never frees: a little memory lost per thumbnail otherwise.
+                finally { System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown(); }
             });
             thread.IsBackground = true;
             thread.SetApartmentState(ApartmentState.STA);
