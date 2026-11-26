@@ -675,7 +675,9 @@
       // Another window took the focus (say, to copy a name): the field waits, and gets the
       // focus back with the window.
       if (!document.hasFocus()) return;
-      finish(true);
+      // Decided once the key that caused it is handled: Codex answers Escape on window, before
+      // the field sees it, by moving the focus into Codex, and that Escape still cancels.
+      setTimeout(function () { finish(true); }, 0);
     });
     setTimeout(function () {
       if (!input.isConnected) return;
@@ -1325,7 +1327,13 @@
   }
   panel.addEventListener('focusout', function (event) {
     var next = event.relatedTarget;
-    if (next && !panel.contains(next) && next !== host && next !== trigger && next !== panelHost && menuOpen()) setOpen(false);
+    if (!next || panel.contains(next) || next === host || next === trigger || next === panelHost) return;
+    // Not if the focus comes straight back: Codex takes it on Escape before the menu sees the key,
+    // and a cancelled rename hands it back to its row.
+    setTimeout(function () {
+      var active = document.activeElement;
+      if (menuOpen() && active !== host && active !== panelHost) setOpen(false);
+    }, 0);
   });
   panel.addEventListener('animationend', function () { panel.classList.remove('opening'); });
   function onPointerDown(event) {

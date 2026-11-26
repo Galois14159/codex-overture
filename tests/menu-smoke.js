@@ -224,10 +224,10 @@ const steps = [
     'window.__overture.menu.setState(' + S(Object.assign({}, state, { message: '已改名为「b2」。' })) + '); ' +
     'await new Promise(r => setTimeout(r, 300)); return R.querySelector(".toast").classList.contains("show");', false],
   // From here on, real key presses (keyDown with its character, as Chromium needs for buttons).
-  ['a mouse click on 皮肤 after Escape drops the keyboard ring', async (page, send) => {
+  ['a mouse click on 皮肤 after a key press drops the keyboard ring', async (page, send) => {
     const T = TRIGGER;
     await page(T + '.focus(); return true;');
-    await press(send, 'Escape', 27);
+    await press(send, 'ArrowRight', 39);
     const ringBefore = await page('return ' + T + '.matches(":focus-visible");');
     const box = await page('const b = ' + T + '.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
     await clickAt(send, box[0], box[1]);
@@ -326,6 +326,24 @@ const steps = [
     await press(send, 'Tab', 9, 8);
     return page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;');
   }, true],
+  ['Escape in a rename cancels it and leaves the menu open', async (page, send) => {
+    await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + S(state) + '); ' +
+      'R.querySelector(\'[data-focus="segment:background"]\').click(); window.sent = []; return true;');
+    // Opened with the mouse, as a user would.
+    await page('const b = ' + row('backgrounds/b.png') + '.getBoundingClientRect(); return true;');
+    const box = await page('const t = ' + row('backgrounds/b.png') + '.querySelector(".tool:not(.danger)"); ' +
+      row('backgrounds/b.png') + '.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); const b = ' + row('backgrounds/b.png') +
+      '.getBoundingClientRect(); return [b.right - 40, b.y + b.height / 2];');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box[0], y: box[1] });
+    const pencil = await page(TICK + 'const b = ' + row('backgrounds/b.png') + '.querySelector(".tool:not(.danger)").getBoundingClientRect(); ' +
+      'return [b.x + b.width / 2, b.y + b.height / 2];');
+    await clickAt(send, pencil[0], pencil[1]);
+    const editing = await page(TICK + 'return Boolean(R.querySelector(".rename")) && R.activeElement === R.querySelector(".rename");');
+    await send('Input.insertText', { text: 'zz' });
+    await press(send, 'Escape', 27);
+    return [editing].concat(await page('await new Promise(r => setTimeout(r, 250)); ' +
+      'return [R.querySelector(".panel").hidden, Boolean(R.querySelector(".rename")), window.sent.some(m => m.type === "rename-background")];'));
+  }, [true, false, false, false]],
   ['Tab in a rename saves it and keeps the focus in the menu', async (page, send) => {
     await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + S(state) + '); ' +
       'R.querySelector(\'[data-focus="segment:background"]\').click(); window.sent = []; ' + row('backgrounds/b.png') +
@@ -449,7 +467,11 @@ async function clickAt(send, x, y) {
   // the rail and tab order runs through Codex as it does there.
   await run('document.body.innerHTML = \'<aside class="app-shell-left-panel"><div class="flex-col">' +
     '<div><button aria-label="打开个人资料菜单">⚙</button></div></div></aside><main><button id="codex-last">x</button></main>\'; ' +
-    'window.sent = []; window.__overtureHost = text => window.sent.push(JSON.parse(text)); true');
+    'window.sent = []; window.__overtureHost = text => window.sent.push(JSON.parse(text)); ' +
+    // As Codex does: Escape, seen first on window, puts the focus back into Codex. Codex leaves
+    // Escape in its own fields alone, but a field in the menu's shadow root looks like the host.
+    'window.addEventListener("keydown", e => { if (e.key === "Escape" && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) ' +
+    'document.getElementById("codex-last").focus(); }, true); true');
   await run(script + '; true');
   await run('window.__overture.menu.setState(' + S(state) + '); true');
 
