@@ -594,7 +594,9 @@
       line.appendChild(check);
     }
     if (asset) line.addEventListener('pointerdown', function (event) { startPress(event, line, kind); });
-    if (asset && !selected) {
+    // A selected background is already on screen; an intro only shows at launch, so every
+    // intro can be previewed.
+    if (asset && (!selected || kind === 'intro')) {
       line.addEventListener('mouseenter', function () { if (!drag || !drag.active) schedulePreview(asset, kind, line); });
       line.addEventListener('mouseleave', hidePreview);
     }
