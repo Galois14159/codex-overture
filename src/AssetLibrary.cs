@@ -263,18 +263,11 @@ namespace CodexOverture
 
         internal Preferences Load()
         {
-            return Load(true);
-        }
-
-        // Unnormalized, the settings say what is written down, not what an earlier version's shared
-        // strength or the files present make of it.
-        private Preferences Load(bool normalize)
-        {
             // Antivirus or a sync client may hold settings.json for a moment. Falling back to the
             // defaults instead would let the next save wipe the user's settings.
             for (int attempt = 1; ; attempt++)
             {
-                try { return Read(normalize); }
+                try { return Read(); }
                 catch (IOException)
                 {
                     if (attempt == 3) throw;
@@ -283,7 +276,7 @@ namespace CodexOverture
             }
         }
 
-        private Preferences Read(bool normalize)
+        private Preferences Read()
         {
             try
             {
@@ -291,7 +284,7 @@ namespace CodexOverture
                 {
                     var serializer = new DataContractJsonSerializer(typeof(Preferences), JsonSettings);
                     var preferences = (Preferences)serializer.ReadObject(stream);
-                    return preferences == null ? Defaults() : normalize ? Normalize(preferences) : preferences;
+                    return preferences == null ? Defaults() : Normalize(preferences);
                 }
             }
             catch (FileNotFoundException) { return Defaults(); }
@@ -394,14 +387,12 @@ namespace CodexOverture
             if (IsLink(directory))
                 throw new InvalidDataException("素材文件夹不能是指向别处的链接，请把它换回普通文件夹。");
 
-            // Read before the new file is in: entries for a deleted file of the same name (left by a
-            // save that could not be written) are dropped now, and must not come back with the import.
+            // Read before the new file is in: entries left for a file of the same name deleted outside
+            // the menu are dropped now, and must not come back with the import.
             Preferences before = null;
-            // Why settings.json could not be read or written, for the menu if the import is undone.
-            Exception unsaved = null;
             try { before = Load(); }
-            catch (IOException error) { Log.Write("reading settings before an import failed: " + error.Message); unsaved = error; }
-            catch (UnauthorizedAccessException error) { Log.Write("reading settings before an import failed: " + error.Message); unsaved = error; }
+            catch (IOException error) { Log.Write("reading settings before an import failed: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Log.Write("reading settings before an import failed: " + error.Message); }
 
             string stagedPath = TemporaryPath(directory);
             Asset imported = null;
@@ -444,46 +435,20 @@ namespace CodexOverture
             // A new asset goes last, next to the import row, and the order is written down, so a
             // later rename does not move anything. The file is in by now: a locked settings.json
             // only costs the order, not the import.
-            if (before != null)
+            if (before == null) return imported;
+            try
             {
-                try
-                {
-                    Preferences preferences = before;
-                    List<string> order = preferences.OrderOf(video);
-                    List<string> shown = Shown(video, preferences);
-                    order.Clear();
-                    order.AddRange(shown.Where(id => !string.Equals(id, imported.RelativePath, StringComparison.OrdinalIgnoreCase)));
-                    order.Add(imported.RelativePath);
-                    Save(preferences);
-                    return imported;
-                }
-                catch (IOException error) { Log.Write("saving the order after an import failed: " + error.Message); unsaved = error; }
-                catch (UnauthorizedAccessException error) { Log.Write("saving the order after an import failed: " + error.Message); unsaved = error; }
+                Preferences preferences = before;
+                List<string> order = preferences.OrderOf(video);
+                List<string> shown = Shown(video, preferences);
+                order.Clear();
+                order.AddRange(shown.Where(id => !string.Equals(id, imported.RelativePath, StringComparison.OrdinalIgnoreCase)));
+                order.Add(imported.RelativePath);
+                Save(preferences);
             }
-            // Entries a failed delete left in settings.json now match the new file, and the next read
-            // would hand it the deleted file's selection, strength or loop: then the import is undone,
-            // and the menu says what stopped the save.
-            string path = Path.Combine(Root, folder, Path.GetFileName(imported.RelativePath));
-            if (!Inherits(path, video)) return imported;
-            try { File.Delete(path); }
-            catch (IOException error) { Log.Write("undoing the import of " + path + " failed: " + error.Message); }
-            catch (UnauthorizedAccessException error) { Log.Write("undoing the import of " + path + " failed: " + error.Message); }
-            throw unsaved;
-        }
-
-        // Whether settings.json, as written, holds entries that resolve to this file. One that cannot
-        // be read may.
-        private bool Inherits(string path, bool video)
-        {
-            Preferences written;
-            try { written = Load(false); }
-            catch (IOException) { return true; }
-            catch (UnauthorizedAccessException) { return true; }
-            Func<string, bool> names = id => string.Equals(Resolve(id, video), path, StringComparison.OrdinalIgnoreCase);
-            if (names(video ? written.Intro : written.Background)) return true;
-            IEnumerable<string> keys = video ? (written.Loops ?? new Dictionary<string, int>()).Keys
-                : (IEnumerable<string>)(written.Strengths ?? new Dictionary<string, double>()).Keys;
-            return keys.Any(names) || (written.OrderOf(video) ?? new List<string>()).Any(names);
+            catch (IOException error) { Log.Write("saving the order after an import failed: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Log.Write("saving the order after an import failed: " + error.Message); }
+            return imported;
         }
 
         // The ids in the order the menu shows them. Without a saved order that is by name.
@@ -603,24 +568,35 @@ namespace CodexOverture
 
             Preferences preferences = Load();
             string selected = video ? preferences.Intro : preferences.Background;
-            File.Delete(path);
+            string id = Folder(video) + "/" + Path.GetFileName(path);
+            if (string.Equals(selected, id, StringComparison.OrdinalIgnoreCase) || preferences.Loops.ContainsKey(id) ||
+                preferences.Strengths.ContainsKey(id) || preferences.OrderOf(video).Contains(id, StringComparer.OrdinalIgnoreCase))
+            {
+                // Moved aside first, like Rename: saving then drops the selection, loop, strength and
+                // order entries, since the name no longer resolves. If the save fails, the file goes
+                // back, so no entry is left behind for a later file of the same name to take on.
+                string aside = TemporaryPath(Path.GetDirectoryName(path));
+                File.Move(path, aside);
+                try { Save(preferences); }
+                catch (Exception)
+                {
+                    try { File.Move(aside, path); }
+                    catch (IOException error) { Log.Write("putting " + id + " back failed: " + error.Message); }
+                    catch (UnauthorizedAccessException error) { Log.Write("putting " + id + " back failed: " + error.Message); }
+                    throw;
+                }
+                // Out of the list and the settings: a copy that cannot be removed now is only left over.
+                try { File.Delete(aside); }
+                catch (IOException error) { Log.Write("deleting " + aside + " failed: " + error.Message); }
+                catch (UnauthorizedAccessException error) { Log.Write("deleting " + aside + " failed: " + error.Message); }
+            }
+            else File.Delete(path);
             string poster = PosterFor(path);
             // The first frame is only a cache, as in Rename: a busy one is pruned later instead of
             // turning a delete that worked into an error.
             try { if (File.Exists(poster)) File.Delete(poster); }
-            catch (IOException error) { Log.Write("deleting the poster of " + path + " failed: " + error.Message); }
-            catch (UnauthorizedAccessException error) { Log.Write("deleting the poster of " + path + " failed: " + error.Message); }
-            // Saving drops the selection, loop, strength and order entries, since the file no longer resolves.
-            string id = Folder(video) + "/" + Path.GetFileName(path);
-            // The file is gone either way. An entry left in a settings file that cannot be written now
-            // is dropped by Normalize on the next read, so this is not worth failing the delete for.
-            if (string.Equals(selected, id, StringComparison.OrdinalIgnoreCase) || preferences.Loops.ContainsKey(id) ||
-                preferences.Strengths.ContainsKey(id) || preferences.OrderOf(video).Contains(id, StringComparer.OrdinalIgnoreCase))
-            {
-                try { Save(preferences); }
-                catch (IOException error) { Log.Write("saving settings after deleting " + id + " failed: " + error.Message); }
-                catch (UnauthorizedAccessException error) { Log.Write("saving settings after deleting " + id + " failed: " + error.Message); }
-            }
+            catch (IOException error) { Log.Write("deleting the poster of " + id + " failed: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Log.Write("deleting the poster of " + id + " failed: " + error.Message); }
         }
 
         internal string Resolve(string relative, bool video)

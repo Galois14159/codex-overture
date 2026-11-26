@@ -174,23 +174,27 @@ namespace CodexOverture.Tests
         }
 
         [Test]
-        private static void ADeleteWhoseSettingsCannotBeSavedSaysDeleted()
+        private static void ADeleteWhoseSettingsCannotBeSavedIsUndone()
         {
             string id;
             AssetLibrary library = LibraryWithBackground(out id);
             Preferences preferences = library.Load();
             preferences.Background = id;
+            preferences.Strengths[id] = 0.8;
             library.Save(preferences);
             var page = new FakePage();
             using (HoldForWriting(library))
                 Run(new MenuController(library, page, () => IntPtr.Zero), Message("delete-background", "id", id));
-            Assert.True(((string)page.State["message"]).StartsWith("已删除「sea」。", StringComparison.Ordinal), "deleted is said");
-            Assert.True(page.Calls.Count > 0, "the background was taken off the page");
-            Assert.True(library.Load().Background == null, "no longer selected");
+            Assert.True(File.Exists(Path.Combine(library.Root, "backgrounds", "sea.png")), "the file is back");
+            Assert.Equal(1, Directory.GetFiles(Path.Combine(library.Root, "backgrounds")).Length, "nothing left aside");
+            Assert.Equal(id, library.Load().Background, "still selected");
+            Assert.Equal(0.8, library.Load().StrengthOf(id), "strength kept");
+            Assert.Equal("文件正被其他程序使用，请稍后再试。", (string)page.State["message"], "the notice says why");
+            Assert.Equal(0, page.Calls.Count, "the background stays on the page");
         }
 
         [Test]
-        private static void ReimportingAfterAnUnsavedDeleteStartsFresh()
+        private static void ReimportingAFileDeletedByHandStartsFresh()
         {
             string id;
             AssetLibrary library = LibraryWithBackground(out id);
@@ -198,75 +202,13 @@ namespace CodexOverture.Tests
             preferences.Background = id;
             preferences.Strengths[id] = 0.9;
             library.Save(preferences);
-            using (HoldForWriting(library))
-                Run(new MenuController(library, new FakePage(), () => IntPtr.Zero), Message("delete-background", "id", id));
+            File.Delete(Path.Combine(library.Root, "backgrounds", "sea.png"));
             string source = Path.Combine(TestFiles.TempRoot(), "sea.png");
             TestFiles.WritePng(source, 8, 8);
             library.Import(source, false);
             Preferences after = library.Load();
             Assert.True(after.Background == null, "the new sea is not selected by the old entry");
             Assert.Equal(Preferences.DefaultStrength, after.StrengthOf(id), "nor given the old strength");
-        }
-
-        [Test]
-        private static void AReimportThatCannotWriteAwayTheOldEntriesIsUndone()
-        {
-            string id;
-            AssetLibrary library = LibraryWithBackground(out id);
-            Preferences preferences = library.Load();
-            preferences.Background = id;
-            preferences.Strengths[id] = 0.9;
-            library.Save(preferences);
-            string source = Path.Combine(TestFiles.TempRoot(), "sea.png");
-            TestFiles.WritePng(source, 8, 8);
-            IOException refused = null;
-            using (HoldForWriting(library))
-            {
-                Run(new MenuController(library, new FakePage(), () => IntPtr.Zero), Message("delete-background", "id", id));
-                try { library.Import(source, false); }
-                catch (IOException error) { refused = error; }
-            }
-            Assert.True(refused != null, "the import says it did not happen");
-            Assert.True(!File.Exists(Path.Combine(library.Root, "backgrounds", "sea.png")), "the new file is not left in");
-            Assert.True(library.Load().Background == null, "nothing is selected");
-            Assert.Equal("文件正被其他程序使用，请稍后再试。", MenuController.Explain(refused), "the notice it gets");
-        }
-
-        [Test]
-        private static void AnUndoneImportSaysWhatStoppedTheSave()
-        {
-            string id;
-            AssetLibrary library = LibraryWithBackground(out id);
-            Preferences preferences = library.Load();
-            preferences.Background = id;
-            library.Save(preferences);
-            string settings = Path.Combine(library.Root, "settings.json");
-            string source = Path.Combine(TestFiles.TempRoot(), "sea.png");
-            TestFiles.WritePng(source, 8, 8);
-            Exception refused = null;
-            File.SetAttributes(settings, FileAttributes.ReadOnly);
-            try
-            {
-                Run(new MenuController(library, new FakePage(), () => IntPtr.Zero), Message("delete-background", "id", id));
-                try { library.Import(source, false); }
-                catch (Exception error) { refused = error; }
-            }
-            finally { File.SetAttributes(settings, FileAttributes.Normal); }
-            Assert.True(refused != null, "undone");
-            Assert.Equal("没有权限读写这个文件，操作没有完成。", MenuController.Explain(refused), "the notice names the real cause");
-        }
-
-        [Test]
-        private static void AnImportUnderAnEarlierVersionsSharedStrengthStillGoesIn()
-        {
-            string id;
-            AssetLibrary library = LibraryWithBackground(out id);
-            File.WriteAllText(Path.Combine(library.Root, "settings.json"), "{\"strength\":0.3}");
-            string source = Path.Combine(TestFiles.TempRoot(), "sky.png");
-            TestFiles.WritePng(source, 8, 8);
-            using (HoldForWriting(library))
-                library.Import(source, false);
-            Assert.True(File.Exists(Path.Combine(library.Root, "backgrounds", "sky.png")), "imported");
         }
 
         [Test]
