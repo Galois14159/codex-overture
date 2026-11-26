@@ -1270,14 +1270,17 @@
     // is carried into it.
     if (open && event.detail === 0) focusSelected();
   });
-  // Escape closes the menu, back to the button; Tab out of it closes it too.
+  // Escape closes the menu, back to the button; Shift+Tab out of it closes it too.
   trigger.addEventListener('keydown', function (event) {
     if (!menuOpen()) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
-    } else if (event.key === 'Tab' && !event.shiftKey) {
+    } else if (event.key === 'Tab' && event.shiftKey) {
+      // Back into Codex: the menu would stay open where Escape no longer reaches it.
+      setOpen(false);
+    } else if (event.key === 'Tab') {
       // The panel comes after all of Codex in tab order: Tab from the button goes into it, so
       // the menu is not left open behind a focus that wandered off into Codex.
       event.preventDefault();
@@ -1321,10 +1324,12 @@
   function onPointerDown(event) {
     pointerHeld = event.composedPath().indexOf(panelHost) >= 0;
     // The mouse takes over from the keyboard: a control the keyboard had focused would keep its
-    // ring (and a row its buttons) through a click on it. Text fields keep their focus.
+    // ring (and a row its buttons) through a click on it. Text fields keep their focus; a slider
+    // is focused again by the press, without the ring.
     var onButton = event.composedPath().indexOf(host) >= 0;
     var focused = pointerHeld ? panelShadow.activeElement : onButton ? shadow.activeElement : null;
-    if (focused && focused.tagName !== 'INPUT' && focused.matches(':focus-visible')) focused.blur();
+    var text = focused && focused.tagName === 'INPUT' && focused.type !== 'range';
+    if (focused && !text && focused.matches(':focus-visible')) focused.blur();
   }
   function onPointerUp() {
     pointerHeld = false;

@@ -330,6 +330,25 @@ const steps = [
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
     return [shown].concat(after);
   }, [true, true, false]],
+  ['Shift+Tab from 皮肤 back into Codex closes the menu', async (page, send) => {
+    await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + TRIGGER + '.focus(); return true;');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+    return page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;');
+  }, true],
+  ['dragging a keyboard-focused slider with the mouse drops its ring', async (page, send) => {
+    await page(TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + S(state) + '); ' +
+      'R.querySelector(\'[data-focus="segment:background"]\').click(); return true;');
+    await enter(send, 'Tab', 9);
+    const before = await page('const s = R.querySelector(\'[data-focus="strength"]\'); s.focus(); return s.matches(":focus-visible");');
+    const box = await page('const b = R.querySelector(\'[data-focus="strength"]\').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];');
+    const mouse = (type, x) => send('Input.dispatchMouseEvent', { type: type, x: x, y: box[1], button: 'left', clickCount: 1 });
+    await mouse('mousePressed', box[0]);
+    await mouse('mouseMoved', box[0] + 20);
+    await mouse('mouseReleased', box[0] + 20);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
+    return [before, await page(TICK + 'return R.querySelector(\'[data-focus="strength"]\').matches(":focus-visible");')];
+  }, [true, false]],
   // The hover clip is only in the page while it plays; a detached one still gets its styles.
   ['a preview video is capped like a thumbnail', 'const v = document.createElement("video"); v.className = "clip solo"; ' +
     'R.querySelector(".preview:not(.frame)").appendChild(v); const c = getComputedStyle(v); const r = [c.maxWidth, c.maxHeight]; v.remove(); ' +
