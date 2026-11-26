@@ -54,6 +54,8 @@
     ':host(.floating) .trigger .label{display:inline;margin-left:6px;}' +
     ':host(.floating) .trigger{width:auto;height:auto;padding:8px 14px;border-radius:999px;opacity:1;' +
       'background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(8px);box-shadow:var(--overlay);}' +
+    // After the floating rule, which would otherwise win and hide the ring.
+    ':host(.floating) .trigger:focus-visible{box-shadow:var(--overlay),0 0 0 1px var(--focus);}' +
 
     // The panel: Codex's dropdown surface, ring and shadow.
     '.panel:focus{outline:none;}' +

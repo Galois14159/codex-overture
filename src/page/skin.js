@@ -74,11 +74,19 @@
   if (oldLayer && sameBackground && config.video && oldLayer.isConnected) {
     // A new video shows nothing until its first frame is decoded. The old layer stays where it
     // is, held in place by inline styles under a different id, until the new one has a frame.
+    // Moving from the window to the chat card, the card would paint over it while the new copy
+    // decodes; it is kept, unchanged, where the new layer will be: the card's own place.
     var box = oldLayer.getBoundingClientRect();
     var radius = getComputedStyle(oldLayer).borderRadius;
+    var card = layout === 'card' ? document.querySelector(CARD) : null;
+    if (card) {
+      box = card.getBoundingClientRect();
+      radius = getComputedStyle(card).borderRadius;
+    }
     oldLayer.id = LAYER_ID + '-previous';
     oldLayer.style.cssText += ';position:fixed;left:' + box.left + 'px;top:' + box.top + 'px;width:' + box.width +
       'px;height:' + box.height + 'px;border-radius:' + radius + ';pointer-events:none;overflow:hidden;';
+    if (card) card.insertBefore(oldLayer, card.firstChild);
     M.previousLayer = oldLayer;
   } else if (oldLayer) {
     oldLayer.remove();

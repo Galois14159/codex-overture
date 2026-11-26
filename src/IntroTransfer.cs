@@ -79,9 +79,12 @@ namespace CodexOverture
             await cdp.EvaluateAsync("window.__overtureWallpaperKey=" + Json.Write(key) + ";true");
         }
 
+        // Names the file's contents, not its name: a rename keeps the size and the write time, so
+        // the page keeps the copy it has and a layout change afterwards does not start over.
         internal static string WallpaperKey(string relativePath, string path)
         {
-            return relativePath + "|" + File.GetLastWriteTimeUtc(path).Ticks;
+            var file = new FileInfo(path);
+            return Path.GetExtension(relativePath).ToLowerInvariant() + "|" + file.Length + "|" + file.LastWriteTimeUtc.Ticks;
         }
     }
 }

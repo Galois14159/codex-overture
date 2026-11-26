@@ -106,8 +106,9 @@ const steps = [
     'return window.sent.some(m => m.type === "select-background" && m.id === "backgrounds/b.png");', true],
   ['a host state keeps the focus and shows its notice', 'window.__overture.menu.setState(' +
     S(Object.assign({}, state, { message: '已导入' })) + '); ' +
-    'const a = R.activeElement; return [a && a.getAttribute("data-focus"), R.querySelector(".toast").textContent];',
-    ['row:background:backgrounds/b.png', '已导入']],
+    'const a = R.activeElement; const t = R.querySelector(".toast"); ' +
+    'return [a && a.getAttribute("data-focus"), t.textContent, t.classList.contains("show")];',
+    ['row:background:backgrounds/b.png', '已导入', true]],
   // b, not the selected a: Enter on a selected row selects nothing anyway.
   ['删除 moves the focus to 确认删除', row('backgrounds/b.png') + '.querySelector(".tool.danger").click(); ' + focusKey,
     'confirm:background:backgrounds/b.png'],
