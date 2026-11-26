@@ -10,6 +10,8 @@
 
 不修改 Codex 的安装文件，不注册开机启动，也不需要管理员权限。
 
+https://github.com/user-attachments/assets/4225ed6a-27f6-4edd-a37b-6bd1e3de7ea4
+
 > 演示视频中的龙娘开场动画和背景视频来自 [wynneceles/ai-boot-animations](https://github.com/wynneceles/ai-boot-animations)，原样使用，按 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans) 授权；角色形象的著作权归原设计者。Codex Overture 本身不附带任何素材。
 
 ![铺满整个窗口的背景和打开的「皮肤」菜单](docs/images/screenshot.jpg)
