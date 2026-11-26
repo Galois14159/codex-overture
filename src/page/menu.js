@@ -109,9 +109,12 @@
     '.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
     '.check{flex:none;display:flex;}' +
     '.tools{flex:none;display:none;gap:2px;}' +
-    '.row:hover .tools,.row:focus-within .tools,.tools.confirming{display:flex;}' +
+    // Keyboard focus only (:focus-visible): a mouse click focuses the row too, and the selected
+    // row would keep its tools instead of the check after the mouse left.
+    '.row:hover .tools,.row:focus-visible .tools,.row:has(:focus-visible) .tools,.tools.confirming{display:flex;}' +
     // While the tools show, they take the check's place, so 删除 is always the last icon.
-    '.row:hover .tools ~ .check,.row:focus-within .tools ~ .check,.tools.confirming ~ .check{display:none;}' +
+    '.row:hover .tools ~ .check,.row:focus-visible .tools ~ .check,.row:has(:focus-visible) .tools ~ .check,' +
+      '.tools.confirming ~ .check{display:none;}' +
     '.tool{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;' +
       'cursor:pointer;color:var(--muted);transition:background-color .15s,color .15s;}' +
     '.tool:hover{color:var(--fg);background:var(--strong);}' +

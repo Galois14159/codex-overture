@@ -58,7 +58,29 @@ const steps = [
     'R.querySelector(\'[data-focus="row:background:"]\')' +
     '.click(); const sent = window.sent.slice(mark).filter(m => m.type === "select-background").pop(); ' +
     'window.__overture.menu.setState(' + S(state) + '); return sent ? [sent.id] : "nothing sent";', [null]],
-  ['clicking a row sends the selection', 'const r = ' + row('backgrounds/b.png') + '; r.focus(); r.click(); ' +
+  // A real mouse click, which also focuses the row: once the mouse leaves, the selected row shows
+  // its check, not the rename and delete buttons (those follow the keyboard focus only).
+  ['a row clicked with the mouse shows its check once the mouse leaves', async (page, send) => {
+    const box = await page('const b = ' + row('backgrounds/b.png') + '.getBoundingClientRect(); return [b.x + 30, b.y + b.height / 2];');
+    const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type: type, x: x, y: y, button: 'left', clickCount: 1 });
+    await mouse('mouseMoved', box[0], box[1]);
+    await mouse('mousePressed', box[0], box[1]);
+    await mouse('mouseReleased', box[0], box[1]);
+    await page('window.__overture.menu.setState(' + S(withB) + '); return true;');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 20 });
+    return page(TICK + 'const b = ' + row('backgrounds/b.png') + '; ' +
+      'return [getComputedStyle(b.querySelector(".check")).display, getComputedStyle(b.querySelector(".tools")).display];');
+  }, ['flex', 'none']],
+  ['Tab onto a row shows its rename and delete buttons', async (page, send) => {
+    await page('R.querySelector(\x27[data-focus="row:background:"]\x27).focus(); return true;');
+    const key = type => send('Input.dispatchKeyEvent', { type: type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await key('rawKeyDown');
+    await key('keyUp');
+    return page('const a = R.activeElement; return [a && a.getAttribute("data-focus"), ' +
+      'getComputedStyle(a.closest(".row").querySelector(".tools")).display];');
+  }, ['row:background:backgrounds/a.png', 'flex']],
+  ['clicking a row sends the selection', 'window.__overture.menu.setState(' + S(state) + '); ' +
+    'const r = ' + row('backgrounds/b.png') + '; r.focus(); r.click(); ' +
     'return window.sent.some(m => m.type === "select-background" && m.id === "backgrounds/b.png");', true],
   ['a host state keeps the focus and shows its notice', 'window.__overture.menu.setState(' +
     S(Object.assign({}, state, { message: '已导入' })) + '); ' +
