@@ -326,6 +326,18 @@ const steps = [
     await press(send, 'Tab', 9, 8);
     return page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;');
   }, true],
+  ['Tab in a rename saves it and keeps the focus in the menu', async (page, send) => {
+    await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + S(state) + '); ' +
+      'R.querySelector(\'[data-focus="segment:background"]\').click(); window.sent = []; ' + row('backgrounds/b.png') +
+      '.querySelector(".tool:not(.danger)").click(); return true;');
+    await page(TICK + 'const i = R.querySelector(".rename"); i.focus(); i.select(); return true;');
+    await send('Input.insertText', { text: 'b3' });
+    await press(send, 'Tab', 9);
+    const after = await page(TICK + 'const r = window.sent.filter(m => m.type === "rename-background").pop(); ' +
+      'return [r ? r.name : null, R.activeElement ? R.activeElement.getAttribute("data-focus") : "outside the menu"];');
+    await press(send, 'Escape', 27);
+    return after.concat(await page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;'));
+  }, ['b3', 'row:background:backgrounds/b.png', true]],
   // The last control of each page: the strength slider, and the loop start's frame field.
   ['Tab past the last control closes the menu', async (page, send) => {
     const withIntro = S(Object.assign({}, state, { intro: 'intros/x.mp4' }));

@@ -659,7 +659,9 @@
       renderSoon();
     }
     trapKeys(input, false, function (event) {
-      if (event.key === 'Enter') { event.preventDefault(); finish(true, true); }
+      // Tab saves like Enter and hands the focus back to the row: left to blur, the rebuild would
+      // take away the control Tab was moving to, and the focus would drop out of the menu.
+      if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); finish(true, true); }
       if (event.key === 'Escape') { event.preventDefault(); finish(false, true); }
     });
     input.addEventListener('click', function (event) { event.stopPropagation(); });
