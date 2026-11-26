@@ -326,6 +326,18 @@ const steps = [
     await press(send, 'Tab', 9, 8);
     return page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;');
   }, true],
+  // The last control of each page: the strength slider, and the loop start's frame field.
+  ['Tab past the last control closes the menu', async (page, send) => {
+    const withIntro = S(Object.assign({}, state, { intro: 'intros/x.mp4' }));
+    const closed = [];
+    for (const [tab, last] of [['background', 'strength'], ['intro', 'loop-number']]) {
+      await page('if (R.querySelector(".panel").hidden) ' + TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + withIntro + '); ' +
+        'R.querySelector(\'[data-focus="segment:' + tab + '"]\').click(); R.querySelector(\'[data-focus="' + last + '"]\').focus(); return true;');
+      await press(send, 'Tab', 9);
+      closed.push(await page('await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;'));
+    }
+    return closed;
+  }, [true, true]],
   ['dragging a keyboard-focused slider with the mouse drops its ring', async (page, send) => {
     await page(TRIGGER + '.click(); ' + TICK + 'window.__overture.menu.setState(' + S(state) + '); ' +
       'R.querySelector(\'[data-focus="segment:background"]\').click(); return true;');

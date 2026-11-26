@@ -615,11 +615,12 @@
   }
 
   // Keys typed into a field stay there instead of reaching Codex's own shortcuts; Escape may go
-  // on to the panel, which closes the menu. onKeydown sees each keydown.
+  // on to the panel, which closes the menu. Tab goes on too, for the panel's tab order.
+  // onKeydown sees each keydown.
   function trapKeys(input, passEscape, onKeydown) {
     ['keydown', 'keypress', 'keyup'].forEach(function (type) {
       input.addEventListener(type, function (event) {
-        if (!passEscape || event.key !== 'Escape') event.stopPropagation();
+        if (event.key !== 'Tab' && (!passEscape || event.key !== 'Escape')) event.stopPropagation();
         if (type === 'keydown') onKeydown(event);
       });
     });
@@ -1292,19 +1293,33 @@
       trigger.focus({ preventScroll: true });
       return;
     }
+    if (event.key === 'Tab' && !event.shiftKey && isLastStop(panelShadow.activeElement)) {
+      // After the panel in tab order is nothing of the menu's: the focus would leave it open where
+      // Escape no longer reaches it, so it closes as the focus goes.
+      setOpen(false);
+      return;
+    }
     if (event.key !== 'Escape' || drag) return;
     event.preventDefault();
     event.stopPropagation();
     setOpen(false);
     trigger.focus({ preventScroll: true });
   });
-  // The first control Tab reaches in the panel (or the panel itself, after a press on a blank part).
-  function isFirstStop(element) {
-    if (!element || element === panel) return true;
-    var stops = [].filter.call(panel.querySelectorAll('button,input,[tabindex="0"]'), function (node) {
-      return !node.disabled && node.tabIndex >= 0 && node.getClientRects().length > 0;
+  // The controls Tab reaches in the panel, in order. The other tab's page keeps its boxes but is
+  // hidden, which Tab skips.
+  function tabStops() {
+    return [].filter.call(panel.querySelectorAll('button,input,[tabindex="0"]'), function (node) {
+      return !node.disabled && node.tabIndex >= 0 && node.getClientRects().length > 0 &&
+        getComputedStyle(node).visibility !== 'hidden';
     });
-    return stops[0] === element;
+  }
+  // The first one (or the panel itself, after a press on a blank part).
+  function isFirstStop(element) {
+    return !element || element === panel || tabStops()[0] === element;
+  }
+  function isLastStop(element) {
+    var stops = tabStops();
+    return Boolean(element) && stops[stops.length - 1] === element;
   }
   panel.addEventListener('focusout', function (event) {
     var next = event.relatedTarget;
