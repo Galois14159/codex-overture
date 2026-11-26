@@ -233,6 +233,43 @@ namespace CodexOverture.Tests
         }
 
         [Test]
+        private static void AnUndoneImportSaysWhatStoppedTheSave()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            Preferences preferences = library.Load();
+            preferences.Background = id;
+            library.Save(preferences);
+            string settings = Path.Combine(library.Root, "settings.json");
+            string source = Path.Combine(TestFiles.TempRoot(), "sea.png");
+            TestFiles.WritePng(source, 8, 8);
+            Exception refused = null;
+            File.SetAttributes(settings, FileAttributes.ReadOnly);
+            try
+            {
+                Run(new MenuController(library, new FakePage(), () => IntPtr.Zero), Message("delete-background", "id", id));
+                try { library.Import(source, false); }
+                catch (Exception error) { refused = error; }
+            }
+            finally { File.SetAttributes(settings, FileAttributes.Normal); }
+            Assert.True(refused != null, "undone");
+            Assert.Equal("没有权限读写这个文件，操作没有完成。", MenuController.Explain(refused), "the notice names the real cause");
+        }
+
+        [Test]
+        private static void AnImportUnderAnEarlierVersionsSharedStrengthStillGoesIn()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            File.WriteAllText(Path.Combine(library.Root, "settings.json"), "{\"strength\":0.3}");
+            string source = Path.Combine(TestFiles.TempRoot(), "sky.png");
+            TestFiles.WritePng(source, 8, 8);
+            using (HoldForWriting(library))
+                library.Import(source, false);
+            Assert.True(File.Exists(Path.Combine(library.Root, "backgrounds", "sky.png")), "imported");
+        }
+
+        [Test]
         private static void AnImportWithSettingsHeldStillGoesIn()
         {
             string id;

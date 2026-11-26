@@ -263,11 +263,18 @@ namespace CodexOverture
 
         internal Preferences Load()
         {
+            return Load(true);
+        }
+
+        // Unnormalized, the settings say what is written down, not what an earlier version's shared
+        // strength or the files present make of it.
+        private Preferences Load(bool normalize)
+        {
             // Antivirus or a sync client may hold settings.json for a moment. Falling back to the
             // defaults instead would let the next save wipe the user's settings.
             for (int attempt = 1; ; attempt++)
             {
-                try { return Read(); }
+                try { return Read(normalize); }
                 catch (IOException)
                 {
                     if (attempt == 3) throw;
@@ -276,7 +283,7 @@ namespace CodexOverture
             }
         }
 
-        private Preferences Read()
+        private Preferences Read(bool normalize)
         {
             try
             {
@@ -284,7 +291,7 @@ namespace CodexOverture
                 {
                     var serializer = new DataContractJsonSerializer(typeof(Preferences), JsonSettings);
                     var preferences = (Preferences)serializer.ReadObject(stream);
-                    return preferences == null ? Defaults() : Normalize(preferences);
+                    return preferences == null ? Defaults() : normalize ? Normalize(preferences) : preferences;
                 }
             }
             catch (FileNotFoundException) { return Defaults(); }
@@ -390,9 +397,11 @@ namespace CodexOverture
             // Read before the new file is in: entries for a deleted file of the same name (left by a
             // save that could not be written) are dropped now, and must not come back with the import.
             Preferences before = null;
+            // Why settings.json could not be read or written, for the menu if the import is undone.
+            Exception unsaved = null;
             try { before = Load(); }
-            catch (IOException error) { Log.Write("reading settings before an import failed: " + error.Message); }
-            catch (UnauthorizedAccessException error) { Log.Write("reading settings before an import failed: " + error.Message); }
+            catch (IOException error) { Log.Write("reading settings before an import failed: " + error.Message); unsaved = error; }
+            catch (UnauthorizedAccessException error) { Log.Write("reading settings before an import failed: " + error.Message); unsaved = error; }
 
             string stagedPath = TemporaryPath(directory);
             Asset imported = null;
@@ -448,28 +457,33 @@ namespace CodexOverture
                     Save(preferences);
                     return imported;
                 }
-                catch (IOException error) { Log.Write("saving the order after an import failed: " + error.Message); }
-                catch (UnauthorizedAccessException error) { Log.Write("saving the order after an import failed: " + error.Message); }
+                catch (IOException error) { Log.Write("saving the order after an import failed: " + error.Message); unsaved = error; }
+                catch (UnauthorizedAccessException error) { Log.Write("saving the order after an import failed: " + error.Message); unsaved = error; }
             }
             // Entries a failed delete left in settings.json now match the new file, and the next read
-            // would hand it the deleted file's selection, strength or loop: then the import is undone.
-            if (!Inherits(imported.RelativePath, video)) return imported;
-            File.Delete(Path.Combine(Root, imported.RelativePath));
-            throw new IOException("settings.json is in use; the import was undone.", unchecked((int)0x80070020));
+            // would hand it the deleted file's selection, strength or loop: then the import is undone,
+            // and the menu says what stopped the save.
+            string path = Path.Combine(Root, folder, Path.GetFileName(imported.RelativePath));
+            if (!Inherits(path, video)) return imported;
+            try { File.Delete(path); }
+            catch (IOException error) { Log.Write("undoing the import of " + path + " failed: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Log.Write("undoing the import of " + path + " failed: " + error.Message); }
+            throw unsaved;
         }
 
-        // Whether settings.json, read now, holds entries for this id. One that cannot be read may.
-        private bool Inherits(string id, bool video)
+        // Whether settings.json, as written, holds entries that resolve to this file. One that cannot
+        // be read may.
+        private bool Inherits(string path, bool video)
         {
-            try
-            {
-                Preferences preferences = Load();
-                return string.Equals(video ? preferences.Intro : preferences.Background, id, StringComparison.OrdinalIgnoreCase) ||
-                    preferences.Loops.ContainsKey(id) || preferences.Strengths.ContainsKey(id) ||
-                    preferences.OrderOf(video).Contains(id, StringComparer.OrdinalIgnoreCase);
-            }
+            Preferences written;
+            try { written = Load(false); }
             catch (IOException) { return true; }
             catch (UnauthorizedAccessException) { return true; }
+            Func<string, bool> names = id => string.Equals(Resolve(id, video), path, StringComparison.OrdinalIgnoreCase);
+            if (names(video ? written.Intro : written.Background)) return true;
+            IEnumerable<string> keys = video ? (written.Loops ?? new Dictionary<string, int>()).Keys
+                : (IEnumerable<string>)(written.Strengths ?? new Dictionary<string, double>()).Keys;
+            return keys.Any(names) || (written.OrderOf(video) ?? new List<string>()).Any(names);
         }
 
         // The ids in the order the menu shows them. Without a saved order that is by name.
