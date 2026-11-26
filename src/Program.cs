@@ -39,8 +39,9 @@ namespace CodexOverture
             {
                 if (!TryAcquire(instance))
                 {
-                    // The running launcher already serves this Codex; just bring Codex forward.
-                    CodexApp.Activate(false);
+                    // The running launcher already serves this Codex; just bring Codex forward. While
+                    // it is still getting ready to start Codex, starting one here would lack CDP.
+                    if (CodexApp.MainProcessIds().Count > 0) CodexApp.Activate(false);
                     return 0;
                 }
                 try

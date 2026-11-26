@@ -302,6 +302,11 @@
   var previewing = null;
   var previewTimer = 0;
 
+  // Open and not on its way out: the closing animation runs after the videos were released.
+  function menuOpen() {
+    return !panel.hidden && !panel.classList.contains('closing');
+  }
+
   function schedulePreview(asset, kind, line) {
     clearTimeout(previewTimer);
     previewing = { asset: asset, kind: kind, line: line };
@@ -313,7 +318,7 @@
   }
 
   function showPreview() {
-    if (!previewing || panel.hidden) return;
+    if (!previewing || !menuOpen()) return;
     var asset = previewing.asset;
     var url = previews[asset.id];
     // A video without a thumbnail (Windows cannot read every codec Codex plays, such as
@@ -440,10 +445,10 @@
     var url = window.__overturePreviewVideoUrl;
     window.__overturePreviewVideoUrl = null;
     videoInFlight = null;
-    if (panel.hidden || assetIds(state).indexOf(id) < 0) {
+    if (!menuOpen() || assetIds(state).indexOf(id) < 0) {
       // Closed meanwhile, or the asset was renamed or deleted while its video travelled.
       if (url) URL.revokeObjectURL(url);
-      if (panel.hidden) videoWanted = null;
+      if (!menuOpen()) videoWanted = null;
       return;
     }
     if (url) {
@@ -533,16 +538,21 @@
 
   function askDelete(id) {
     confirmId = id;
+    expireConfirm(id, 4000);
+    render();
+  }
+
+  // 确认删除 goes away by itself, but not mid-entry: a re-render would take a rename or a typed
+  // loop frame away, so it waits until that is done.
+  function expireConfirm(id, delay) {
     clearTimeout(confirmTimer);
     confirmTimer = setTimeout(function () {
-      // Only while nothing else is being edited: a re-render would take a rename or a typed
-      // loop frame away mid-entry.
+      if (confirmId !== id) return;
       var typing = panelShadow.activeElement && panelShadow.activeElement.tagName === 'INPUT';
-      if (confirmId !== id || editingId !== null || typing || (drag && drag.active)) return;
+      if (editingId !== null || typing || (drag && drag.active)) { expireConfirm(id, 500); return; }
       confirmId = null;
       render();
-    }, 4000);
-    render();
+    }, delay);
   }
 
   function dropConfirm() {
@@ -646,6 +656,8 @@
     function pick() { if (!selected) choose(kind, id); }
     line.addEventListener('click', pick);
     line.addEventListener('keydown', function (event) {
+      // Enter on the rename or delete button belongs to that button.
+      if (event.target !== line) return;
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); pick(); }
     });
     return line;

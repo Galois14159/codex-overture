@@ -147,8 +147,12 @@
       if (M.shellSeen && document.body && layer.parentNode !== document.body) document.body.insertBefore(layer, document.body.firstChild);
       return;
     }
-    if (card && layer.parentNode !== card) card.insertBefore(layer, card.firstChild);
-    else if (!card && layer.parentNode) layer.remove();
+    if (card && layer.parentNode !== card) {
+      card.insertBefore(layer, card.firstChild);
+      // A video taken out of the document pauses; when Codex re-creates the card, start the
+      // background again in the new one.
+      if (M.wallpaperLooper && !document.hidden) M.wallpaperLooper.play().catch(function () {});
+    } else if (!card && layer.parentNode) layer.remove();
   }
 
   function transparentColor(color) {

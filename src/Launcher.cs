@@ -75,8 +75,11 @@ namespace CodexOverture
                 await coverShown;
                 if (target == null)
                 {
-                    Log.Write("no Codex page on the CDP port; Codex continues without skin");
+                    // A slow first start (say, after a Store update): skip the intro and keep
+                    // looking for the page, as after a reload.
+                    Log.Write("no Codex page on the CDP port yet; skipping the intro and retrying");
                     CloseCover();
+                    OnDisconnected();
                     return;
                 }
                 await AttachAsync(target);
@@ -89,6 +92,9 @@ namespace CodexOverture
                 // Until Codex's exit is watched nothing would end this hidden process, and it
                 // would hold the single-instance lock, so later clicks open Codex without skin.
                 if (codex == null) app.Shutdown();
+                // The first attach failed (a timeout, or the page navigated meanwhile): retry as
+                // after a reload instead of leaving Codex without skin for the session.
+                else if (page == null) OnDisconnected();
             }
         }
 
