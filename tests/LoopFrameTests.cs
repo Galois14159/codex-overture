@@ -48,22 +48,11 @@ namespace CodexOverture.Tests
         }
 
         [Test]
-        private static void FrameAtPicksTheFrameOnScreen()
-        {
-            VideoFrames frames = Mp4Info.ReadFrames(TestFiles.SampleVideo);
-            Assert.Equal(85, frames.FrameAt(2.8), "a frame's own start");
-            Assert.Equal(87, frames.FrameAt(2.8834), "between two frames: the earlier one");
-            Assert.Equal(1, frames.FrameAt(0), "start");
-            Assert.Equal(144, frames.FrameAt(99), "past the end");
-        }
-
-        [Test]
         private static void SeekTimeLandsInsideTheFrame()
         {
             VideoFrames frames = Mp4Info.ReadFrames(TestFiles.SampleVideo);
             double seek = frames.SeekTimeOf(85);
             Assert.True(seek > frames.StartOf(85) && seek < frames.StartOf(86), "inside frame 85: " + seek);
-            Assert.Equal(85, frames.FrameAt(seek), "round trip");
         }
 
         [Test]
@@ -107,18 +96,6 @@ namespace CodexOverture.Tests
             library.SetLoopFrame("intros/a.mp4", 85);
             string json = File.ReadAllText(Path.Combine(library.Root, "settings.json"));
             Assert.True(json.Contains("\"loops\":{\"intros\\/a.mp4\":85}"), json);
-        }
-
-        [Test]
-        private static void OldLoopFilesMoveIntoSettings()
-        {
-            string app = TestFiles.TempRoot();
-            Directory.CreateDirectory(Path.Combine(app, "data", "intros"));
-            File.Copy(TestFiles.SampleVideo, Path.Combine(app, "data", "intros", "hi.mp4"));
-            File.WriteAllText(Path.Combine(app, "data", "intros", "hi.loop.json"), "{\"loopStart\":2.8}");
-            AssetLibrary library = AssetLibrary.OpenData(app);
-            Assert.Equal(85, library.LoopFrame("intros/hi.mp4"), "2.8 s is frame 85");
-            Assert.True(!File.Exists(Path.Combine(app, "data", "intros", "hi.loop.json")), "file removed");
         }
 
         [Test]

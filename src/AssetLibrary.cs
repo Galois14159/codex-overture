@@ -55,10 +55,6 @@ namespace CodexOverture
             else Background = id;
         }
 
-        // Earlier versions had one strength for every background. Read once, never written back.
-        [DataMember(Name = "strength", EmitDefaultValue = false)]
-        internal double? SharedStrength { get; set; }
-
         // The strength of the background in use.
         internal double Strength
         {
@@ -98,14 +94,6 @@ namespace CodexOverture
         }
     }
 
-    // Earlier versions kept an intro's loop start in "<name>.loop.json" beside it.
-    [DataContract]
-    internal sealed class IntroLoop
-    {
-        [DataMember(Name = "loopStart")]
-        internal double LoopStart { get; set; }
-    }
-
     internal sealed class Asset
     {
         internal Asset(string folder, string fileName)
@@ -131,8 +119,6 @@ namespace CodexOverture
             catch (IOException) { return false; }
             catch (UnauthorizedAccessException) { return false; }
         }
-
-        private const string LegacyLoopExtension = ".loop.json";
 
         // Settings hold a dictionary of loop frames; the simple format writes it as a plain
         // JSON object instead of a list of {Key, Value} pairs.
@@ -167,23 +153,10 @@ namespace CodexOverture
 
         // Everything the user owns (settings and imported files) lives in "data" next to the exe.
         // A release contains no "data" folder, so unpacking an update over the old one leaves it
-        // alone. Earlier versions kept these items beside the exe; they are moved in once.
+        // alone.
         internal static AssetLibrary OpenData(string appFolder)
         {
-            string data = Path.Combine(appFolder, "data");
-            foreach (string name in new[] { "settings.json", "backgrounds", "intros" })
-            {
-                string item = name;
-                Log.Try("moving " + item + " into data", () => MoveIntoData(Path.Combine(appFolder, item), Path.Combine(data, item)));
-            }
-            var library = new AssetLibrary(data);
-            // Tidying files from earlier versions must never stop the launch.
-            Log.Try("tidying old files", () =>
-            {
-                library.MoveOldPosters();
-                library.MoveLoopFiles();
-            });
-            return library;
+            return new AssetLibrary(Path.Combine(appFolder, "data"));
         }
 
         // Generated files (video first frames) live in data\cache, so the asset folders hold
@@ -198,28 +171,6 @@ namespace CodexOverture
         {
             string folder = Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(assetPath)));
             return Path.Combine(CacheFolder, folder, Path.GetFileName(assetPath) + ".poster.png");
-        }
-
-        // Earlier versions kept "<name>.poster.png" next to each intro.
-        private void MoveOldPosters()
-        {
-            string intros = Path.Combine(Root, "intros");
-            if (!Directory.Exists(intros)) return;
-            foreach (string old in Directory.GetFiles(intros, "*.poster.png"))
-            {
-                string video = old.Substring(0, old.Length - ".poster.png".Length) + ".mp4";
-                string target = PosterFor(video);
-                string from = old;
-                Log.Try("moving " + old + " into the cache", () =>
-                {
-                    if (File.Exists(target)) File.Delete(from);
-                    else
-                    {
-                        Directory.CreateDirectory(Path.GetDirectoryName(target));
-                        File.Move(from, target);
-                    }
-                });
-            }
         }
 
         // Drops cached posters whose video was renamed or deleted outside the menu.
@@ -242,30 +193,6 @@ namespace CodexOverture
                     catch (UnauthorizedAccessException) { }
                 }
             }
-        }
-
-        private static void MoveIntoData(string source, string destination)
-        {
-            if (File.Exists(source))
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                if (!File.Exists(destination)) File.Move(source, destination);
-                return;
-            }
-            if (!Directory.Exists(source) || IsLink(source)) return;
-            if (!Directory.Exists(destination))
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                Directory.Move(source, destination);
-                return;
-            }
-            // Both exist: bring over what is not there yet, and keep anything that clashes.
-            foreach (string file in Directory.GetFiles(source))
-            {
-                string target = Path.Combine(destination, Path.GetFileName(file));
-                if (!File.Exists(target)) File.Move(file, target);
-            }
-            if (!Directory.EnumerateFileSystemEntries(source).Any()) Directory.Delete(source);
         }
 
         internal Preferences Load()
@@ -646,61 +573,6 @@ namespace CodexOverture
             return TimeSpan.FromTicks((long)Math.Round(frames.SeekTimeOf(frame) * TimeSpan.TicksPerSecond));
         }
 
-        // Earlier versions kept "<name>.loop.json" (seconds) beside the intro; the value moves
-        // into settings as a frame number and the file goes away. A file whose video is missing
-        // or unreadable stays, so nothing is lost.
-        private void MoveLoopFiles()
-        {
-            string intros = Path.Combine(Root, Folder(true));
-            if (!Directory.Exists(intros)) return;
-            foreach (string file in Directory.GetFiles(intros, "*" + LegacyLoopExtension))
-            {
-                string video = file.Substring(0, file.Length - LegacyLoopExtension.Length) + ".mp4";
-                if (!File.Exists(video)) continue;
-                VideoFrames frames = Mp4Info.ReadFrames(video);
-                if (frames == null) continue;
-                string loopFile = file;
-                Log.Try("moving " + file + " into settings", () =>
-                {
-                    Preferences preferences = Load();
-                    string id = Id(true, video);
-                    double? seconds = ReadLoopFile(loopFile);
-                    if (!preferences.Loops.ContainsKey(id) && seconds.HasValue)
-                    {
-                        int frame = frames.FrameAt(seconds.Value);
-                        if (frame > 0)
-                        {
-                            preferences.Loops[id] = frame;
-                            Save(preferences);
-                        }
-                    }
-                    File.Delete(loopFile);
-                });
-            }
-        }
-
-        private static double? ReadLoopFile(string path)
-        {
-            try
-            {
-                if (!File.Exists(path) || IsLink(path))
-                    return null;
-
-                using (var stream = File.OpenRead(path))
-                {
-                    var loop = (IntroLoop)new DataContractJsonSerializer(typeof(IntroLoop)).ReadObject(stream);
-                    if (loop == null || double.IsNaN(loop.LoopStart) || double.IsInfinity(loop.LoopStart) || loop.LoopStart <= 0)
-                        return null;
-                    return loop.LoopStart;
-                }
-            }
-            catch (IOException) { return null; }
-            catch (UnauthorizedAccessException) { return null; }
-            catch (SerializationException) { return null; }
-            catch (XmlException) { return null; }
-            catch (OverflowException) { return null; }
-        }
-
         // Nothing is bundled: a new user starts with Codex's own look and no intro.
         private static Preferences Defaults()
         {
@@ -725,18 +597,11 @@ namespace CodexOverture
                     if (clean != null && !target.Any(other => SameId(other, clean))) target.Add(clean);
                 }
             }
-            // Strengths for backgrounds that are gone are dropped. A shared strength from an
-            // earlier version becomes every existing background's own.
+            // Strengths for backgrounds that are gone are dropped.
             foreach (KeyValuePair<string, double> strength in preferences.Strengths ?? new Dictionary<string, double>())
             {
                 string clean = Canonical(strength.Key, false);
                 if (clean != null && !double.IsNaN(strength.Value)) normalized.Strengths[clean] = Clamp01(strength.Value);
-            }
-            if (preferences.SharedStrength.HasValue && !double.IsNaN(preferences.SharedStrength.Value))
-            {
-                double shared = Clamp01(preferences.SharedStrength.Value);
-                foreach (Asset asset in List(false))
-                    if (!normalized.Strengths.ContainsKey(asset.RelativePath)) normalized.Strengths[asset.RelativePath] = shared;
             }
             // Loop entries for intros that are gone, and zeros, are dropped.
             foreach (KeyValuePair<string, int> loop in preferences.Loops ?? new Dictionary<string, int>())

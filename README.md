@@ -103,7 +103,7 @@ Codex 已经从原来的图标打开时点「Codex Overture」，程序会提示
 
 ### 诊断
 
-`Codex Overture.exe --diag <名字>`，结果写到 `%TEMP%\CodexOverture-diag.txt`：`launch`（带调试端口冷启动并记录时间线）、`front`、`audio`、`dom`、`skin`、`shot`、`probe x y`、`menu`、`splash`、`cover`。运行日志在 `%TEMP%\CodexOverture.log`。
+`Codex Overture.exe --diag <名字>`，结果写到 `%TEMP%\CodexOverture-diag.txt`：`launch`（带调试端口冷启动并记录时间线）、`shot`（截图）、`menu`（注入菜单并截图）、`splash`（播放当前开场动画）、`cover`（显示首帧遮罩 3 秒）。运行日志在 `%TEMP%\CodexOverture.log`。
 
 ## 许可
 

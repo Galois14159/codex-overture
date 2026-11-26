@@ -4,7 +4,3 @@
 *.tmp
 # The user's own settings and imported files (see AssetLibrary.OpenData).
 /data/
-# Where earlier versions kept them, before they are moved into data.
-/settings.json
-/backgrounds/
-/intros/

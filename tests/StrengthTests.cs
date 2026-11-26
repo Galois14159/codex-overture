@@ -34,21 +34,6 @@ namespace CodexOverture.Tests
         }
 
         [Test]
-        private static void TheOldSharedStrengthBecomesEachBackgroundsOwn()
-        {
-            AssetLibrary library = TestFiles.Backgrounds("sea.png", "sky.png");
-            File.WriteAllText(Path.Combine(library.Root, "settings.json"), "{\"background\":\"backgrounds/sea.png\",\"strength\":0.63}");
-            Preferences preferences = library.Load();
-            Assert.Equal(0.63, preferences.StrengthOf("backgrounds/sea.png"), "sea");
-            Assert.Equal(0.63, preferences.StrengthOf("backgrounds/sky.png"), "sky");
-            library.Save(preferences);
-            string json = File.ReadAllText(Path.Combine(library.Root, "settings.json"));
-            Assert.True(!json.Contains("\"strength\":"), "old field not written back: " + json);
-            Assert.True(json.Contains("\"strengths\":{"), "per-background field written: " + json);
-            Assert.Equal(0.63, library.Load().StrengthOf("backgrounds/sky.png"), "survives a reload");
-        }
-
-        [Test]
         private static void StrengthsAreClamped()
         {
             AssetLibrary library = TestFiles.Backgrounds("sea.png");

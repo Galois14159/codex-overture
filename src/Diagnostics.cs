@@ -26,19 +26,8 @@ namespace CodexOverture
                 {
                     case "launch":
                         return Launch();
-                    case "front":
-                        Write("activated pid " + CodexApp.Activate(false));
-                        return 0;
-                    case "audio":
-                        return WithPage(AudioAsync);
-                    case "dom":
-                        return WithPage(DomAsync);
-                    case "skin":
-                        return WithPage(cdp => SkinAsync(cdp, library));
                     case "shot":
                         return WithPage(ShotAsync);
-                    case "probe":
-                        return WithPage(cdp => ProbeAsync(cdp, args[1], args[2]));
                     case "menu":
                         return WithPage(cdp => MenuAsync(cdp, library));
                     case "splash":
@@ -137,104 +126,6 @@ namespace CodexOverture
             return 0;
         }
 
-        private static async Task AudioAsync(CdpClient cdp)
-        {
-            string wav = "data:audio/wav;base64," + Convert.ToBase64String(Tone(440, 0.4));
-            string script = "(async () => { const a = new Audio(" + Json.Write(wav) + "); try { await a.play(); " +
-                "await new Promise(r => setTimeout(r, 600)); return 'played'; } catch (e) { return 'blocked: ' + e.name; } })()";
-            // Without a gesture first: a gesture grants sticky activation for the rest of the page's life.
-            Write("without user gesture: " + Value(await cdp.SendAsync("Runtime.evaluate", Evaluation(script, false))));
-            Write("with user gesture: " + Value(await cdp.SendAsync("Runtime.evaluate", Evaluation(script, true))));
-        }
-
-        private static async Task DomAsync(CdpClient cdp)
-        {
-            const string script = @"(() => {
-  const aside = document.querySelector('aside.app-shell-left-panel');
-  const rect = aside ? aside.getBoundingClientRect() : null;
-  const labels = aside ? [...aside.querySelectorAll('button,a,[role=""button""]')]
-    .map(n => (n.getAttribute('aria-label') || n.textContent || '').trim()).filter(Boolean).slice(-15) : [];
-  const editor = document.querySelector('.ProseMirror[contenteditable=""true""]');
-  return JSON.stringify({
-    url: location.href,
-    aside: rect ? [Math.round(rect.width), Math.round(rect.height)] : null,
-    lastSidebarLabels: labels,
-    editor: Boolean(editor),
-    composerRoot: Boolean(document.querySelector('[data-codex-composer-root]')),
-    main: Boolean(document.querySelector('main[data-app-shell-main-surface]')),
-    topBar: Boolean(document.querySelector('[class*=""_ApplicationMenuTopBar_""]')),
-    htmlAttributes: [...document.documentElement.attributes].map(a => a.name + '=' + a.value.slice(0, 80)),
-    bodyBackground: getComputedStyle(document.body).backgroundColor,
-    htmlBackground: getComputedStyle(document.documentElement).backgroundColor
-  }, null, 1);
-})()";
-            Write("dom: " + await cdp.EvaluateAsync(script));
-        }
-
-        private static Dictionary<string, object> Evaluation(string expression, bool userGesture)
-        {
-            return new Dictionary<string, object>
-            {
-                { "expression", expression },
-                { "awaitPromise", true },
-                { "returnByValue", true },
-                { "userGesture", userGesture }
-            };
-        }
-
-        private static object Value(IDictionary<string, object> result)
-        {
-            IDictionary<string, object> inner = Json.Obj(result, "result");
-            object value;
-            return inner != null && inner.TryGetValue("value", out value) ? value : Json.Write(result);
-        }
-
-        private static byte[] Tone(int frequency, double seconds)
-        {
-            const int rate = 22050;
-            int samples = (int)(rate * seconds);
-            using (var stream = new MemoryStream())
-            using (var writer = new BinaryWriter(stream))
-            {
-                writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-                writer.Write(36 + samples * 2);
-                writer.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
-                writer.Write(16);
-                writer.Write((short)1);
-                writer.Write((short)1);
-                writer.Write(rate);
-                writer.Write(rate * 2);
-                writer.Write((short)2);
-                writer.Write((short)16);
-                writer.Write(Encoding.ASCII.GetBytes("data"));
-                writer.Write(samples * 2);
-                for (int i = 0; i < samples; i++)
-                    writer.Write((short)(Math.Sin(2 * Math.PI * frequency * i / rate) * 8000));
-                writer.Flush();
-                return stream.ToArray();
-            }
-        }
-
-
-        private static async Task SkinAsync(CdpClient cdp, AssetLibrary library)
-        {
-            await cdp.SendAsync("Page.enable");
-            await cdp.SendAsync("Runtime.enable");
-            Preferences preferences = library.Load();
-            string path = library.Resolve(preferences.Background, false);
-            string key = null;
-            if (path != null)
-            {
-                key = IntroTransfer.WallpaperKey(preferences.Background, path);
-                await IntroTransfer.EnsureWallpaperAsync(cdp, path, key);
-            }
-            string script = PageScripts.Build("skin.js",
-                PageScripts.SkinConfig(key, path != null && AssetLibrary.IsVideo(path), preferences.Strength, preferences.Layout));
-            Write("skin: " + Json.Write(await cdp.EvaluateAsync(script, TimeSpan.FromSeconds(20))));
-            await Task.Delay(800);
-            await ShotAsync(cdp);
-        }
-
         private static async Task ShotAsync(CdpClient cdp)
         {
             IDictionary<string, object> result = await cdp.SendAsync("Page.captureScreenshot",
@@ -243,16 +134,6 @@ namespace CodexOverture
             File.WriteAllBytes(file, Convert.FromBase64String(Json.Str(result, "data")));
             Write("screenshot: " + file);
         }
-
-        // Lists the elements under a point (CSS pixels) with their backgrounds, to find opaque layers.
-        private static async Task ProbeAsync(CdpClient cdp, string x, string y)
-        {
-            string script = "(() => document.elementsFromPoint(" + int.Parse(x) + "," + int.Parse(y) + ").slice(0, 14).map(e => " +
-                "e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + ' [' + String(e.getAttribute('class') || '').slice(0, 90) + '] ' + " +
-                "getComputedStyle(e).backgroundColor + ' ' + getComputedStyle(e).backgroundImage.slice(0, 40)).join('\\n'))()";
-            Write("probe:\n" + await cdp.EvaluateAsync(script));
-        }
-
 
         private static async Task MenuAsync(CdpClient cdp, AssetLibrary library)
         {
@@ -268,7 +149,6 @@ namespace CodexOverture
             await Task.Delay(300);
             await ShotAsync(cdp);
         }
-
 
         private static async Task SplashAsync(CdpClient cdp, AssetLibrary library)
         {
@@ -310,7 +190,6 @@ namespace CodexOverture
             else
                 Write("no splash-done within 120 s");
         }
-
 
         private static int Cover(AssetLibrary library)
         {

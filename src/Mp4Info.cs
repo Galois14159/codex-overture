@@ -30,14 +30,6 @@ namespace CodexOverture
             return starts[frame - 1];
         }
 
-        // The frame on screen at the given time: the last one that has started by then.
-        internal int FrameAt(double seconds)
-        {
-            int index = Array.BinarySearch(starts, seconds + 1e-6);
-            if (index < 0) index = ~index - 1;
-            return Math.Max(1, Math.Min(starts.Length, index + 1));
-        }
-
         // Where to seek to show frame n. A quarter frame in, so rounding can never land on the
         // frame before: Chromium shows the frame whose time span contains the seek target.
         internal double SeekTimeOf(int frame)
