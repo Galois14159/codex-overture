@@ -101,26 +101,30 @@ namespace CodexOverture
                         return;
                     }
                     case "select-background":
+                    case "select-intro":
                     {
+                        bool video = type == "select-intro";
                         string id = Json.Str(message, "id");
-                        string path = id == null ? null : library.Resolve(id, false);
+                        string path = library.Resolve(id, video);
                         if (id != null && path == null)
                         {
-                            notice = "找不到这张背景图。";
+                            notice = AssetLibrary.Missing(video);
                             break;
                         }
                         // Only imports check the size; a file copied into the folder by hand is
                         // listed too, and could not be sent into the page.
                         if (path != null && AssetLibrary.TooBig(path))
                         {
-                            notice = "这个背景超过 128 MB，用不了。";
+                            notice = video ? "这个开场动画超过 128 MB，用不了。" : "这个背景超过 128 MB，用不了。";
                             break;
                         }
-                        preferences.Background = id;
+                        preferences.Select(video, id);
                         library.Save(preferences);
-                        notice = await ApplyKeptAsync(id == null
-                            ? "已改为「无」，但背景这次没能撤下，下次打开 Codex 时会恢复原样。"
-                            : "背景已选好，但这次没能显示出来，下次打开 Codex 时会再试。");
+                        // An intro plays at the next launch; a background shows now.
+                        if (!video)
+                            notice = await ApplyKeptAsync(id == null
+                                ? "已改为「无」，但背景这次没能撤下，下次打开 Codex 时会恢复原样。"
+                                : "背景已选好，但这次没能显示出来，下次打开 Codex 时会再试。");
                         break;
                     }
                     case "wallpaper-missing":
@@ -146,24 +150,6 @@ namespace CodexOverture
                         // under the user's next drag or key press.
                         return;
                     }
-                    case "select-intro":
-                    {
-                        string id = Json.Str(message, "id");
-                        string path = id == null ? null : library.Resolve(id, true);
-                        if (id != null && path == null)
-                        {
-                            notice = "找不到这个开场动画。";
-                            break;
-                        }
-                        if (path != null && AssetLibrary.TooBig(path))
-                        {
-                            notice = "这个开场动画超过 128 MB，用不了。";
-                            break;
-                        }
-                        preferences.Intro = id;
-                        library.Save(preferences);
-                        break;
-                    }
                     case "import-background":
                         notice = Import(false);
                         break;
@@ -181,12 +167,9 @@ namespace CodexOverture
                     {
                         bool video = type == "delete-intro";
                         string id = Json.Str(message, "id");
-                        string name = library.List(video).Where(asset => asset.RelativePath == id)
-                            .Select(asset => asset.DisplayName).FirstOrDefault();
-                        bool wasSelected = string.Equals(video ? preferences.Intro : preferences.Background, id,
-                            StringComparison.OrdinalIgnoreCase);
+                        bool wasSelected = string.Equals(preferences.SelectedOf(video), id, StringComparison.OrdinalIgnoreCase);
                         library.Delete(id, video);
-                        notice = "已删除「" + (name ?? id) + "」。";
+                        notice = "已删除「" + Path.GetFileNameWithoutExtension(id) + "」。";
                         // Deleted either way; the page may just not show Codex's own look yet.
                         if (wasSelected && !video) notice += await ApplyKeptAsync("背景这次没能撤下，下次打开 Codex 时会恢复原样。");
                         break;
@@ -246,14 +229,16 @@ namespace CodexOverture
         // The choice is saved already; a page that cannot show it now says so rather than failing.
         private async Task<string> ApplyKeptAsync(string notShown)
         {
-            bool shown = false;
             try
             {
                 await page.ApplySkinAsync(library.Load(), true);
-                shown = true;
+                return "";
             }
-            catch (Exception error) { Log.Write("applying the skin failed: " + error.Message); }
-            return shown ? "" : notShown;
+            catch (Exception error)
+            {
+                Log.Write("applying the skin failed: " + error.Message);
+                return notShown;
+            }
         }
 
         // The page waits for an answer either way, so a failure is answered as a missing video

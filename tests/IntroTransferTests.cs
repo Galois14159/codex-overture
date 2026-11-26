@@ -17,12 +17,6 @@ namespace CodexOverture.Tests
         }
 
         [Test]
-        private static void ChunksDecodeIndependently()
-        {
-            Assert.Equal(0, IntroTransfer.ChunkBytes % 3, "chunk size is a multiple of 3 bytes, so no padding mid-stream");
-        }
-
-        [Test]
         private static void BlobScriptChecksTheByteCount()
         {
             Assert.True(IntroTransfer.BlobScript(123, "video/mp4").Contains("total!==123"), "length check");

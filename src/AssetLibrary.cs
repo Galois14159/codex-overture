@@ -44,6 +44,17 @@ namespace CodexOverture
             return video ? IntroOrder : BackgroundOrder;
         }
 
+        internal string SelectedOf(bool video)
+        {
+            return video ? Intro : Background;
+        }
+
+        internal void Select(bool video, string id)
+        {
+            if (video) Intro = id;
+            else Background = id;
+        }
+
         // Earlier versions had one strength for every background. Read once, never written back.
         [DataMember(Name = "strength", EmitDefaultValue = false)]
         internal double? SharedStrength { get; set; }
@@ -57,7 +68,7 @@ namespace CodexOverture
         internal double StrengthOf(string background)
         {
             double value;
-            return background != null && Strengths != null && Strengths.TryGetValue(background, out value) ? value : DefaultStrength;
+            return background != null && Strengths.TryGetValue(background, out value) ? value : DefaultStrength;
         }
 
         [DataMember(Name = "setup")]
@@ -162,19 +173,16 @@ namespace CodexOverture
             string data = Path.Combine(appFolder, "data");
             foreach (string name in new[] { "settings.json", "backgrounds", "intros" })
             {
-                try { MoveIntoData(Path.Combine(appFolder, name), Path.Combine(data, name)); }
-                catch (IOException error) { Log.Write("moving " + name + " into data failed: " + error.Message); }
-                catch (UnauthorizedAccessException error) { Log.Write("moving " + name + " into data failed: " + error.Message); }
+                string item = name;
+                Log.Try("moving " + item + " into data", () => MoveIntoData(Path.Combine(appFolder, item), Path.Combine(data, item)));
             }
             var library = new AssetLibrary(data);
             // Tidying files from earlier versions must never stop the launch.
-            try
+            Log.Try("tidying old files", () =>
             {
                 library.MoveOldPosters();
                 library.MoveLoopFiles();
-            }
-            catch (IOException error) { Log.Write("tidying old files failed: " + error.Message); }
-            catch (UnauthorizedAccessException error) { Log.Write("tidying old files failed: " + error.Message); }
+            });
             return library;
         }
 
@@ -201,17 +209,16 @@ namespace CodexOverture
             {
                 string video = old.Substring(0, old.Length - ".poster.png".Length) + ".mp4";
                 string target = PosterFor(video);
-                try
+                string from = old;
+                Log.Try("moving " + old + " into the cache", () =>
                 {
-                    if (File.Exists(target)) File.Delete(old);
+                    if (File.Exists(target)) File.Delete(from);
                     else
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(target));
-                        File.Move(old, target);
+                        File.Move(from, target);
                     }
-                }
-                catch (IOException error) { Log.Write("moving " + old + " into the cache failed: " + error.Message); }
-                catch (UnauthorizedAccessException error) { Log.Write("moving " + old + " into the cache failed: " + error.Message); }
+                });
             }
         }
 
@@ -354,7 +361,7 @@ namespace CodexOverture
         internal IList<Asset> Ordered(bool video, Preferences preferences)
         {
             IList<Asset> assets = List(video);
-            List<string> order = preferences.OrderOf(video) ?? new List<string>();
+            List<string> order = preferences.OrderOf(video);
             return assets
                 .Select(asset => new { asset, at = order.FindIndex(id => string.Equals(id, asset.RelativePath, StringComparison.OrdinalIgnoreCase)) })
                 .OrderBy(entry => entry.at < 0 ? int.MaxValue : entry.at)
@@ -436,18 +443,15 @@ namespace CodexOverture
             // later rename does not move anything. The file is in by now: a locked settings.json
             // only costs the order, not the import.
             if (before == null) return imported;
-            try
+            Log.Try("saving the order after an import", () =>
             {
-                Preferences preferences = before;
-                List<string> order = preferences.OrderOf(video);
-                List<string> shown = Shown(video, preferences);
+                List<string> shown = Shown(video, before);
+                List<string> order = before.OrderOf(video);
                 order.Clear();
-                order.AddRange(shown.Where(id => !string.Equals(id, imported.RelativePath, StringComparison.OrdinalIgnoreCase)));
+                order.AddRange(shown.Where(id => !SameId(id, imported.RelativePath)));
                 order.Add(imported.RelativePath);
-                Save(preferences);
-            }
-            catch (IOException error) { Log.Write("saving the order after an import failed: " + error.Message); }
-            catch (UnauthorizedAccessException error) { Log.Write("saving the order after an import failed: " + error.Message); }
+                Save(before);
+            });
             return imported;
         }
 
@@ -463,7 +467,7 @@ namespace CodexOverture
         {
             string path = Resolve(relative, video);
             if (path == null)
-                throw new FileNotFoundException(video ? "找不到这个开场动画。" : "找不到这张背景图。");
+                throw new FileNotFoundException(Missing(video));
 
             string name = (newName ?? "").Trim();
             if (name.Length == 0)
@@ -484,79 +488,52 @@ namespace CodexOverture
                 throw new InvalidDataException("已经有一个叫「" + existing + "」的" + (video ? "开场动画" : "背景") + "了。");
             }
 
-            // Read the selection before moving: afterwards the old name no longer resolves.
+            // Everything tied to the old name follows the new one: the selection, the loop or the
+            // strength, and the place in the list. Read before moving, while the old name resolves.
             Preferences preferences = Load();
-            string selected = video ? preferences.Intro : preferences.Background;
+            string old = Id(video, path);
+            var renamed = new Asset(folder, fileName);
+            if (SameId(preferences.SelectedOf(video), old)) preferences.Select(video, renamed.RelativePath);
+            Rekey(preferences.Loops, old, renamed.RelativePath);
+            Rekey(preferences.Strengths, old, renamed.RelativePath);
             List<string> shown = Shown(video, preferences);
-            File.Move(path, destination);
+            List<string> order = preferences.OrderOf(video);
+            order.Clear();
+            order.AddRange(shown.Select(id => SameId(id, old) ? renamed.RelativePath : id));
+            MoveThenSave(path, destination, preferences);
+
+            // The poster is only a cache: if it is busy, it is made again later.
             string poster = PosterFor(path);
+            string target = PosterFor(destination);
             if (File.Exists(poster))
-            {
-                string target = PosterFor(destination);
-                // The poster is only a cache: if it is busy, it is made again later, and the
-                // settings below still follow the new name.
-                try
+                Log.Try("moving the poster of " + fileName, () =>
                 {
                     // A rename that only changes case moves the poster onto itself; keep it.
                     if (!string.Equals(target, poster, StringComparison.OrdinalIgnoreCase) && File.Exists(target)) File.Delete(target);
                     File.Move(poster, target);
-                }
-                catch (IOException error) { Log.Write("moving the poster of " + fileName + " failed: " + error.Message); }
-                catch (UnauthorizedAccessException error) { Log.Write("moving the poster of " + fileName + " failed: " + error.Message); }
-            }
-
-            var renamed = new Asset(folder, fileName);
-            string old = folder + "/" + Path.GetFileName(path);
-            bool changed = false;
-            if (string.Equals(selected, old, StringComparison.OrdinalIgnoreCase))
-            {
-                if (video) preferences.Intro = renamed.RelativePath;
-                else preferences.Background = renamed.RelativePath;
-                changed = true;
-            }
-            int loop;
-            if (video && preferences.Loops.TryGetValue(old, out loop))
-            {
-                preferences.Loops.Remove(old);
-                preferences.Loops[renamed.RelativePath] = loop;
-                changed = true;
-            }
-            // The list keeps its order: the new name takes the old one's place.
-            List<string> order = preferences.OrderOf(video);
-            order.Clear();
-            order.AddRange(shown);
-            int place = order.FindIndex(id => string.Equals(id, old, StringComparison.OrdinalIgnoreCase));
-            if (place >= 0)
-            {
-                order[place] = renamed.RelativePath;
-                changed = true;
-            }
-            double strength;
-            if (!video && preferences.Strengths.TryGetValue(old, out strength))
-            {
-                preferences.Strengths.Remove(old);
-                preferences.Strengths[renamed.RelativePath] = strength;
-                changed = true;
-            }
-            if (changed)
-            {
-                try { Save(preferences); }
-                catch (Exception)
-                {
-                    // The settings still name the old file: put it back, so nothing tied to it is
-                    // lost and the user can simply try again.
-                    try
-                    {
-                        File.Move(destination, path);
-                        string movedPoster = PosterFor(destination);
-                        if (File.Exists(movedPoster) && !File.Exists(poster)) File.Move(movedPoster, poster);
-                    }
-                    catch (IOException error) { Log.Write("putting " + fileName + " back failed: " + error.Message); }
-                    catch (UnauthorizedAccessException error) { Log.Write("putting " + fileName + " back failed: " + error.Message); }
-                    throw;
-                }
-            }
+                });
             return renamed;
+        }
+
+        private static void Rekey<T>(Dictionary<string, T> entries, string old, string now)
+        {
+            T value;
+            if (!entries.TryGetValue(old, out value)) return;
+            entries.Remove(old);
+            entries[now] = value;
+        }
+
+        // Moves a file, then saves settings that follow the move. If they cannot be saved the file
+        // goes back, so the settings still match the files and the user can simply try again.
+        private void MoveThenSave(string from, string to, Preferences preferences)
+        {
+            File.Move(from, to);
+            try { Save(preferences); }
+            catch (Exception)
+            {
+                Log.Try("putting " + Path.GetFileName(from) + " back", () => File.Move(to, from));
+                throw;
+            }
         }
 
         // Deleting the selected asset falls back to 「无」.
@@ -564,39 +541,50 @@ namespace CodexOverture
         {
             string path = Resolve(relative, video);
             if (path == null)
-                throw new FileNotFoundException(video ? "找不到这个开场动画。" : "找不到这张背景图。");
+                throw new FileNotFoundException(Missing(video));
 
             Preferences preferences = Load();
-            string selected = video ? preferences.Intro : preferences.Background;
-            string id = Folder(video) + "/" + Path.GetFileName(path);
-            if (string.Equals(selected, id, StringComparison.OrdinalIgnoreCase) || preferences.Loops.ContainsKey(id) ||
-                preferences.Strengths.ContainsKey(id) || preferences.OrderOf(video).Contains(id, StringComparer.OrdinalIgnoreCase))
+            string id = Id(video, path);
+            if (SameId(preferences.SelectedOf(video), id) || preferences.Loops.ContainsKey(id) ||
+                preferences.Strengths.ContainsKey(id) || preferences.OrderOf(video).Any(other => SameId(other, id)))
             {
-                // Moved aside first, like Rename: saving then drops the selection, loop, strength and
+                // Moved out of its name first: saving then drops the selection, loop, strength and
                 // order entries, since the name no longer resolves. If the save fails, the file goes
                 // back, so no entry is left behind for a later file of the same name to take on.
                 string aside = TemporaryPath(Path.GetDirectoryName(path));
-                File.Move(path, aside);
-                try { Save(preferences); }
-                catch (Exception)
-                {
-                    try { File.Move(aside, path); }
-                    catch (IOException error) { Log.Write("putting " + id + " back failed: " + error.Message); }
-                    catch (UnauthorizedAccessException error) { Log.Write("putting " + id + " back failed: " + error.Message); }
-                    throw;
-                }
+                MoveThenSave(path, aside, preferences);
                 // Out of the list and the settings: a copy that cannot be removed now is only left over.
-                try { File.Delete(aside); }
-                catch (IOException error) { Log.Write("deleting " + aside + " failed: " + error.Message); }
-                catch (UnauthorizedAccessException error) { Log.Write("deleting " + aside + " failed: " + error.Message); }
+                Log.Try("deleting " + aside, () => File.Delete(aside));
             }
             else File.Delete(path);
-            string poster = PosterFor(path);
             // The first frame is only a cache, as in Rename: a busy one is pruned later instead of
             // turning a delete that worked into an error.
-            try { if (File.Exists(poster)) File.Delete(poster); }
-            catch (IOException error) { Log.Write("deleting the poster of " + id + " failed: " + error.Message); }
-            catch (UnauthorizedAccessException error) { Log.Write("deleting the poster of " + id + " failed: " + error.Message); }
+            string poster = PosterFor(path);
+            Log.Try("deleting the poster of " + id, () => { if (File.Exists(poster)) File.Delete(poster); });
+        }
+
+        internal static string Missing(bool video)
+        {
+            return video ? "找不到这个开场动画。" : "找不到这张背景图。";
+        }
+
+        // An asset's id: "backgrounds/<file>" or "intros/<file>". Ids compare ignoring case, like
+        // the file names they stand for.
+        private static string Id(bool video, string path)
+        {
+            return Folder(video) + "/" + Path.GetFileName(path);
+        }
+
+        private static bool SameId(string a, string b)
+        {
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // The id as the file on disk spells it, or null when no such asset exists.
+        private string Canonical(string id, bool video)
+        {
+            string path = Resolve(id, video);
+            return path == null ? null : Id(video, path);
         }
 
         internal string Resolve(string relative, bool video)
@@ -633,13 +621,13 @@ namespace CodexOverture
         {
             string path = Resolve(relativeIntro, true);
             if (path == null)
-                throw new FileNotFoundException("找不到这个开场动画。");
+                throw new FileNotFoundException(Missing(true));
             VideoFrames frames = Mp4Info.ReadFrames(path);
             if (frames == null)
                 throw new InvalidDataException("无法读取这个视频的帧。");
             int value = Math.Max(0, Math.Min(frame, frames.Count));
             Preferences preferences = Load();
-            string id = Folder(true) + "/" + Path.GetFileName(path);
+            string id = Id(true, path);
             if (value == 0) preferences.Loops.Remove(id);
             else preferences.Loops[id] = value;
             Save(preferences);
@@ -650,7 +638,7 @@ namespace CodexOverture
         // from there to the end of the video repeats until Codex is ready.
         internal TimeSpan? LoopStart(string introPath)
         {
-            int frame = LoopFrame(Folder(true) + "/" + Path.GetFileName(introPath));
+            int frame = LoopFrame(Id(true, introPath));
             if (frame <= 0) return null;
             VideoFrames frames = Mp4Info.ReadFrames(introPath);
             if (frames == null || frame > frames.Count) return null;
@@ -671,11 +659,12 @@ namespace CodexOverture
                 if (!File.Exists(video)) continue;
                 VideoFrames frames = Mp4Info.ReadFrames(video);
                 if (frames == null) continue;
-                try
+                string loopFile = file;
+                Log.Try("moving " + file + " into settings", () =>
                 {
                     Preferences preferences = Load();
-                    string id = Folder(true) + "/" + Path.GetFileName(video);
-                    double? seconds = ReadLoopFile(file);
+                    string id = Id(true, video);
+                    double? seconds = ReadLoopFile(loopFile);
                     if (!preferences.Loops.ContainsKey(id) && seconds.HasValue)
                     {
                         int frame = frames.FrameAt(seconds.Value);
@@ -685,10 +674,8 @@ namespace CodexOverture
                             Save(preferences);
                         }
                     }
-                    File.Delete(file);
-                }
-                catch (IOException error) { Log.Write("moving " + file + " into settings failed: " + error.Message); }
-                catch (UnauthorizedAccessException error) { Log.Write("moving " + file + " into settings failed: " + error.Message); }
+                    File.Delete(loopFile);
+                });
             }
         }
 
@@ -722,12 +709,10 @@ namespace CodexOverture
 
         private Preferences Normalize(Preferences preferences)
         {
-            string background = Resolve(preferences.Background, false);
-            string intro = Resolve(preferences.Intro, true);
             var normalized = new Preferences
             {
-                Background = background == null ? null : Folder(false) + "/" + Path.GetFileName(background),
-                Intro = intro == null ? null : Folder(true) + "/" + Path.GetFileName(intro),
+                Background = Canonical(preferences.Background, false),
+                Intro = Canonical(preferences.Intro, true),
                 SetupDone = preferences.SetupDone,
                 Layout = preferences.Layout == Preferences.WindowLayout ? Preferences.WindowLayout : Preferences.CardLayout
             };
@@ -736,33 +721,35 @@ namespace CodexOverture
                 List<string> target = normalized.OrderOf(video);
                 foreach (string id in preferences.OrderOf(video) ?? new List<string>())
                 {
-                    string path = Resolve(id, video);
-                    if (path == null) continue;
-                    string clean = Folder(video) + "/" + Path.GetFileName(path);
-                    if (!target.Contains(clean, StringComparer.OrdinalIgnoreCase)) target.Add(clean);
+                    string clean = Canonical(id, video);
+                    if (clean != null && !target.Any(other => SameId(other, clean))) target.Add(clean);
                 }
             }
             // Strengths for backgrounds that are gone are dropped. A shared strength from an
             // earlier version becomes every existing background's own.
             foreach (KeyValuePair<string, double> strength in preferences.Strengths ?? new Dictionary<string, double>())
             {
-                string path = Resolve(strength.Key, false);
-                if (path != null && !double.IsNaN(strength.Value))
-                    normalized.Strengths[Folder(false) + "/" + Path.GetFileName(path)] = Math.Max(0, Math.Min(1, strength.Value));
+                string clean = Canonical(strength.Key, false);
+                if (clean != null && !double.IsNaN(strength.Value)) normalized.Strengths[clean] = Clamp01(strength.Value);
             }
             if (preferences.SharedStrength.HasValue && !double.IsNaN(preferences.SharedStrength.Value))
             {
-                double shared = Math.Max(0, Math.Min(1, preferences.SharedStrength.Value));
+                double shared = Clamp01(preferences.SharedStrength.Value);
                 foreach (Asset asset in List(false))
                     if (!normalized.Strengths.ContainsKey(asset.RelativePath)) normalized.Strengths[asset.RelativePath] = shared;
             }
             // Loop entries for intros that are gone, and zeros, are dropped.
             foreach (KeyValuePair<string, int> loop in preferences.Loops ?? new Dictionary<string, int>())
             {
-                string path = Resolve(loop.Key, true);
-                if (path != null && loop.Value > 0) normalized.Loops[Folder(true) + "/" + Path.GetFileName(path)] = loop.Value;
+                string clean = Canonical(loop.Key, true);
+                if (clean != null && loop.Value > 0) normalized.Loops[clean] = loop.Value;
             }
             return normalized;
+        }
+
+        private static double Clamp01(double value)
+        {
+            return Math.Max(0, Math.Min(1, value));
         }
 
         private bool NameTaken(bool video, string name, string except)
@@ -811,17 +798,12 @@ namespace CodexOverture
                     if (decoder.Frames.Count > 0 && decoder.Frames[0].PixelWidth > 0)
                         return;
                 }
-                catch (FileFormatException exception)
+                catch (Exception exception)
                 {
-                    throw new InvalidDataException(unreadable, exception);
-                }
-                catch (NotSupportedException exception)
-                {
-                    throw new InvalidDataException(unreadable, exception);
-                }
-                catch (ArgumentException exception)
-                {
-                    throw new InvalidDataException(unreadable, exception);
+                    // What WPF throws for a file it cannot decode.
+                    if (exception is FileFormatException || exception is NotSupportedException || exception is ArgumentException)
+                        throw new InvalidDataException(unreadable, exception);
+                    throw;
                 }
 
                 throw new InvalidDataException(unreadable);

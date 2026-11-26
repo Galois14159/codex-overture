@@ -30,5 +30,13 @@ namespace CodexOverture
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+
+        // A file step whose failure must not fail what it is part of: it is only logged.
+        internal static void Try(string what, Action step)
+        {
+            try { step(); }
+            catch (IOException error) { Write(what + " failed: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Write(what + " failed: " + error.Message); }
+        }
     }
 }

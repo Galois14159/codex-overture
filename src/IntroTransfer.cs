@@ -11,7 +11,7 @@ namespace CodexOverture
     // decodes each chunk as it arrives; the approach follows Terra Skin Studio (MIT).
     internal static class IntroTransfer
     {
-        // A multiple of 3, so every chunk is complete base64 on its own (512 KB of text).
+        // Each chunk is encoded and decoded on its own; this size keeps a message at 512 KB of text.
         internal const int ChunkBytes = 384 * 1024;
         internal const string IntroVariable = "__overtureIntroUrl";
         internal const string WallpaperVariable = "__overtureWallpaperUrl";

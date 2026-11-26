@@ -58,7 +58,7 @@ namespace CodexOverture
         private async Task ApplySkinNowAsync(Preferences preferences, bool evaluateNow)
         {
             string path = library.Resolve(preferences.Background, false);
-            // An oversized file selected before this check existed shows Codex's own look; the
+            // A file over the limit (replaced by hand after it was chosen) shows Codex's own look; the
             // skin and the menu still go in, so another background can be picked.
             if (path != null && AssetLibrary.TooBig(path))
             {
