@@ -1,0 +1,299 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows;
+
+namespace CodexOverture
+{
+    // Lives as long as the Codex it serves: starts Codex with CDP, covers the window with the
+    // intro's first frame, injects skin, menu and intro, and answers menu requests until
+    // Codex exits. Every failure leaves Codex usable without the skin.
+    internal sealed class Launcher
+    {
+        private static readonly TimeSpan PageTimeout = TimeSpan.FromSeconds(20);
+        private static readonly TimeSpan SplashReadyTimeout = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan ForegroundTimeout = TimeSpan.FromSeconds(45);
+
+        private readonly AssetLibrary library;
+        private readonly Application app;
+        private PageSession page;
+        private MenuController menu;
+        private CoverWindow cover;
+        private Process codex;
+        private int codexProcessId;
+        private string targetId;
+        private TaskCompletionSource<bool> splashReady;
+
+        internal Launcher(AssetLibrary library, Application app)
+        {
+            this.library = library;
+            this.app = app;
+        }
+
+        internal async void Start(bool coldStart)
+        {
+            try
+            {
+                string intro = coldStart ? library.Resolve(library.Load().Intro, true) : null;
+                string poster = intro == null ? null : PosterMaker.EnsureInChild(intro, TimeSpan.FromSeconds(5), library.PosterFor(intro));
+                uint activated;
+                try
+                {
+                    // We started from a user's click; pass the foreground right on to Codex.
+                    NativeMethods.AllowSetForegroundWindow(NativeMethods.AsfwAny);
+                    activated = CodexApp.Activate(coldStart);
+                }
+                catch (COMException error)
+                {
+                    Log.Write("activation failed: " + error.Message);
+                    MessageBox.Show("没能打开 Codex：" + error.Message, "Codex Overture", MessageBoxButton.OK, MessageBoxImage.Error);
+                    app.Shutdown();
+                    return;
+                }
+
+                codexProcessId = await FindCodexProcessAsync(coldStart ? (int)activated : 0);
+                if (codexProcessId == 0)
+                {
+                    Log.Write("Codex process not found");
+                    app.Shutdown();
+                    return;
+                }
+                Log.Write((coldStart ? "Codex started with CDP, pid " : "Codex already running with CDP, pid ") + codexProcessId);
+                WatchCodexExit();
+
+                Task coverShown = intro == null ? (Task)Task.FromResult(0) : ShowCoverAsync(poster);
+                PageTarget target = await WaitForPageAsync();
+                await coverShown;
+                if (target == null)
+                {
+                    Log.Write("no Codex page on the CDP port; Codex continues without skin");
+                    CloseCover();
+                    return;
+                }
+                await AttachAsync(target);
+                if (intro != null) await PlayIntroAsync(intro);
+            }
+            catch (Exception error)
+            {
+                Log.Write("launch failed: " + error);
+                CloseCover();
+            }
+        }
+
+        private static async Task<int> FindCodexProcessAsync(int activated)
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                List<int> mains = CodexApp.MainProcessIds();
+                if (mains.Contains(activated)) return activated;
+                if (mains.Count > 0) return mains[0];
+                await Task.Delay(100);
+            }
+            return 0;
+        }
+
+        private async Task ShowCoverAsync(string poster)
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed < PageTimeout)
+            {
+                IntPtr window = CodexApp.FindMainWindow(codexProcessId);
+                if (window != IntPtr.Zero)
+                {
+                    NativeMethods.SetForegroundWindow(window);
+                    cover = new CoverWindow(window, poster);
+                    cover.Show();
+                    Log.Write("cover shown at " + clock.ElapsedMilliseconds + " ms" + Mem());
+                    return;
+                }
+                await Task.Delay(15);
+            }
+        }
+
+        private async Task<PageTarget> WaitForPageAsync()
+        {
+            var clock = Stopwatch.StartNew();
+            string remembered = targetId;
+            while (clock.Elapsed < PageTimeout)
+            {
+                PageTarget target = await Task.Run(() => CodexApp.FindAppPage(500, remembered));
+                if (target != null) return target;
+                await Task.Delay(100);
+            }
+            return null;
+        }
+
+        private async Task AttachAsync(PageTarget target)
+        {
+            var session = new PageSession(library, app.Dispatcher);
+            session.MessageReceived += OnPageMessage;
+            try
+            {
+                await session.AttachAsync(target);
+                session.Disconnected += OnDisconnected;
+                page = session;
+                targetId = target.Id;
+                menu = new MenuController(library, session, () => CodexApp.FindMainWindow(codexProcessId));
+                await session.ApplySkinAsync(library.Load(), true);
+                await session.InstallMenuAsync();
+                Log.Write("attached to " + target.Url + Mem());
+            }
+            catch (Exception)
+            {
+                session.Dispose();
+                throw;
+            }
+        }
+
+        private async Task PlayIntroAsync(string intro)
+        {
+            string failure = null;
+            try
+            {
+                splashReady = new TaskCompletionSource<bool>();
+                await IntroTransfer.SendAsync(page.Cdp, intro);
+                var started = await page.Cdp.EvaluateAsync(
+                    PageScripts.Build("splash.js", PageScripts.SplashConfig(library.LoopStart(intro), Mp4Info.VideoEnd(intro))),
+                    TimeSpan.FromSeconds(10)) as IDictionary<string, object>;
+                object ok;
+                if (started == null || !started.TryGetValue("ok", out ok) || !true.Equals(ok))
+                    failure = "the intro did not start: " + Json.Write(started);
+                else if (!await CompletesWithin(splashReady.Task, SplashReadyTimeout))
+                    failure = "the first frame was not ready";
+                else if (!await WaitForegroundAsync())
+                    failure = "Codex stayed in the background";
+                else
+                {
+                    if (cover != null)
+                    {
+                        CoverWindow fading = cover;
+                        cover = null;
+                        await fading.FadeOutAsync();
+                    }
+                    object audio = await page.Cdp.EvaluateAsync(
+                        "window.__overture && window.__overture.splash ? window.__overture.splash.play() : 'gone'",
+                        TimeSpan.FromSeconds(10));
+                    Log.Write("intro playing: " + audio + Mem());
+                }
+            }
+            catch (Exception error)
+            {
+                failure = error.Message;
+            }
+            if (failure == null) return;
+
+            Log.Write("intro skipped: " + failure);
+            CloseCover();
+            try
+            {
+                if (page != null)
+                    await page.Cdp.EvaluateAsync("window.__overture && window.__overture.splash && window.__overture.splash.remove('aborted')");
+            }
+            catch (Exception)
+            {
+                // The page is gone or reloading; nothing is left to remove.
+            }
+        }
+
+        private async Task<bool> WaitForegroundAsync()
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed < ForegroundTimeout)
+            {
+                if (CodexApp.IsForeground(codexProcessId)) return true;
+                await Task.Delay(50);
+            }
+            return false;
+        }
+
+        private static async Task<bool> CompletesWithin(Task task, TimeSpan timeout)
+        {
+            return await Task.WhenAny(task, Task.Delay(timeout)) == task;
+        }
+
+        private async void OnPageMessage(IDictionary<string, object> message)
+        {
+            string type = Json.Str(message, "type");
+            if (type == "splash-ready")
+            {
+                if (splashReady != null) splashReady.TrySetResult(true);
+                return;
+            }
+            if (type == "splash-done")
+            {
+                // The launcher idles for the rest of the session; hand back what startup used.
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                NativeMethods.EmptyWorkingSet(Process.GetCurrentProcess().Handle);
+                Log.Write("intro finished: " + Json.Str(message, "reason") + Mem());
+                return;
+            }
+            try
+            {
+                if (menu != null) await menu.HandleAsync(message);
+            }
+            catch (Exception error)
+            {
+                Log.Write("menu request failed: " + error.Message);
+            }
+        }
+
+        private async void OnDisconnected()
+        {
+            if (page != null)
+            {
+                page.Dispose();
+                page = null;
+            }
+            menu = null;
+            while (codex != null && !codex.HasExited)
+            {
+                await Task.Delay(1000);
+                PageTarget target = await WaitForPageAsync();
+                if (target == null) continue;
+                try
+                {
+                    await AttachAsync(target);
+                    Log.Write("reattached to the Codex page");
+                    return;
+                }
+                catch (Exception error)
+                {
+                    Log.Write("reattach failed: " + error.Message);
+                }
+            }
+        }
+
+        private void WatchCodexExit()
+        {
+            try
+            {
+                codex = Process.GetProcessById(codexProcessId);
+                codex.EnableRaisingEvents = true;
+                codex.Exited += delegate { app.Dispatcher.BeginInvoke(new Action(() => app.Shutdown())); };
+                if (codex.HasExited) app.Shutdown();
+            }
+            catch (ArgumentException)
+            {
+                app.Shutdown();
+            }
+        }
+
+        // Appended to startup log lines so memory regressions show up in the log.
+        private static string Mem()
+        {
+            using (var self = Process.GetCurrentProcess())
+                return " [managed " + GC.GetTotalMemory(false) / 1048576 + " MB, private " + self.PrivateMemorySize64 / 1048576 + " MB]";
+        }
+
+        private void CloseCover()
+        {
+            if (cover == null) return;
+            cover.Close();
+            cover = null;
+        }
+    }
+}

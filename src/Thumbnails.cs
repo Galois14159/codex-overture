@@ -1,0 +1,85 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Media.Imaging;
+
+namespace CodexOverture
+{
+    // Small JPEG previews for the menu, as data URLs. Images are scaled down; videos use their
+    // cached first frame (AssetLibrary.PosterFor).
+    internal sealed class Thumbnails
+    {
+        // Twice the 240 px the preview is shown at, for 200% displays.
+        internal const int Width = 480;
+        private static readonly TimeSpan PosterTimeout = TimeSpan.FromSeconds(10);
+
+        private readonly AssetLibrary library;
+        private readonly Dictionary<string, string> cache = new Dictionary<string, string>();
+
+        internal Thumbnails(AssetLibrary library)
+        {
+            this.library = library;
+        }
+
+        // Null when the asset is gone or no preview could be made.
+        internal async Task<string> GetAsync(string relativePath, bool intro)
+        {
+            string path = library.Resolve(relativePath, intro);
+            if (path == null) return null;
+            string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks;
+            string url;
+            if (cache.TryGetValue(key, out url)) return url;
+            string source = path;
+            if (AssetLibrary.IsVideo(path))
+            {
+                string poster = library.PosterFor(path);
+                source = await Task.Run(() => PosterMaker.EnsureInChild(path, PosterTimeout, poster));
+                if (source == null) return null;
+            }
+            url = await OnStaThread(() => Encode(source));
+            cache[key] = url;
+            return url;
+        }
+
+        private static string Encode(string imagePath)
+        {
+            int width;
+            using (FileStream stream = File.OpenRead(imagePath))
+                width = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0].PixelWidth;
+            var image = new BitmapImage();
+            using (FileStream stream = File.OpenRead(imagePath))
+            {
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.StreamSource = stream;
+                if (width > Width) image.DecodePixelWidth = Width;
+                image.EndInit();
+            }
+            image.Freeze();
+            var encoder = new JpegBitmapEncoder { QualityLevel = 85 };
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using (var output = new MemoryStream())
+            {
+                encoder.Save(output);
+                return "data:image/jpeg;base64," + Convert.ToBase64String(output.ToArray());
+            }
+        }
+
+        // WPF imaging wants an STA thread; the launcher's own one must stay free for the UI.
+        private static Task<T> OnStaThread<T>(Func<T> work)
+        {
+            var done = new TaskCompletionSource<T>();
+            var thread = new Thread(() =>
+            {
+                try { done.SetResult(work()); }
+                catch (Exception error) { done.SetException(error); }
+            });
+            thread.IsBackground = true;
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            return done.Task;
+        }
+    }
+}

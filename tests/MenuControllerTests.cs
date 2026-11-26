@@ -1,0 +1,188 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
+
+namespace CodexOverture.Tests
+{
+    internal static class MenuControllerTests
+    {
+        internal sealed class FakePage : ISkinPage
+        {
+            internal readonly List<string> Calls = new List<string>();
+            internal IDictionary<string, object> State;
+            internal readonly List<string> Previews = new List<string>();
+
+            public Task ApplySkinAsync(Preferences preferences, bool evaluateNow)
+            {
+                Calls.Add((preferences.Background ?? "none") + "|" + preferences.Strength + "|" + evaluateNow);
+                return Task.FromResult(0);
+            }
+
+            public Task SendMenuStateAsync(object state)
+            {
+                State = (IDictionary<string, object>)state;
+                return Task.FromResult(0);
+            }
+            public Task SendPreviewAsync(string id, string dataUrl)
+            {
+                Previews.Add(id + "|" + (dataUrl != null));
+                return Task.FromResult(0);
+            }
+
+            internal string LoopVideo;
+
+            public Task SendVideoAsync(string id, string videoPath)
+            {
+                LoopVideo = id + "|" + (videoPath == null ? "none" : Path.GetFileName(videoPath));
+                return Task.FromResult(0);
+            }
+        }
+
+        private static AssetLibrary LibraryWithBackground(out string id)
+        {
+            string root = TestFiles.TempRoot();
+            Directory.CreateDirectory(Path.Combine(root, "backgrounds"));
+            TestFiles.WritePng(Path.Combine(root, "backgrounds", "sea.png"), 8, 8);
+            id = "backgrounds/sea.png";
+            return new AssetLibrary(root);
+        }
+
+        private static Dictionary<string, object> Message(string type, string key, object value)
+        {
+            var message = new Dictionary<string, object> { { "type", type } };
+            if (key != null) message.Add(key, value);
+            return message;
+        }
+
+        private static void Run(MenuController menu, Dictionary<string, object> message)
+        {
+            if (!menu.HandleAsync(message).Wait(5000)) throw new Exception("menu request did not finish");
+        }
+
+        [Test]
+        private static void SelectingBackgroundSavesAndAppliesSkin()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            var page = new FakePage();
+            Run(new MenuController(library, page, () => IntPtr.Zero), Message("select-background", "id", id));
+            Assert.Equal(id, library.Load().Background, "saved background");
+            Assert.Equal(id + "|0.5|True", page.Calls[0], "skin applied now");
+            Assert.Equal("", (string)page.State["message"], "no notice");
+        }
+
+        [Test]
+        private static void UnknownBackgroundIsRejected()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            var page = new FakePage();
+            Run(new MenuController(library, page, () => IntPtr.Zero), Message("select-background", "id", "backgrounds/missing.png"));
+            Assert.True(library.Load().Background == null, "background unchanged");
+            Assert.Equal(0, page.Calls.Count, "skin untouched");
+            Assert.Equal("找不到这张背景图。", (string)page.State["message"], "notice");
+        }
+
+        [Test]
+        private static void StrengthIsClampedAndOnlyReregistered()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            var page = new FakePage();
+            Preferences preferences = library.Load();
+            preferences.Background = id;
+            library.Save(preferences);
+            var strength = new Dictionary<string, object> { { "type", "strength" }, { "id", id }, { "value", 1.7 } };
+            Run(new MenuController(library, page, () => IntPtr.Zero), strength);
+            Assert.Equal(1.0, library.Load().Strength, "clamped strength");
+            Assert.Equal(id + "|1|False", page.Calls[0], "registered without re-evaluating");
+        }
+
+        [Test]
+        private static void ChoosingAnIntroSavesWithoutANotice()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            var page = new FakePage();
+            Run(new MenuController(library, page, () => IntPtr.Zero), Message("select-intro", "id", null));
+            Assert.True(library.Load().Intro == null, "intro cleared");
+            Assert.Equal("", (string)page.State["message"], "no notice");
+        }
+
+        private static Dictionary<string, object> Request(string type, string id, string name)
+        {
+            var message = new Dictionary<string, object> { { "type", type }, { "id", id } };
+            if (name != null) message.Add("name", name);
+            return message;
+        }
+
+        [Test]
+        private static void RenamingTheSelectedBackgroundKeepsItSelected()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            var page = new FakePage();
+            var menu = new MenuController(library, page, () => IntPtr.Zero);
+            Run(menu, Message("select-background", "id", id));
+            Run(menu, Request("rename-background", id, "海边"));
+            Assert.Equal("backgrounds/海边.png", library.Load().Background, "selection follows");
+            Assert.Equal("已改名为「海边」。", (string)page.State["message"], "notice");
+            Assert.Equal(1, page.Calls.Count, "the image did not change, so the skin is not re-applied");
+        }
+
+        [Test]
+        private static void RenameErrorsAreShownInTheMenu()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            var page = new FakePage();
+            Run(new MenuController(library, page, () => IntPtr.Zero), Request("rename-background", id, " "));
+            Assert.Equal("名字不能为空。", (string)page.State["message"], "notice");
+        }
+
+        [Test]
+        private static void DeletingTheSelectedBackgroundRestoresTheOriginalLook()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            var page = new FakePage();
+            var menu = new MenuController(library, page, () => IntPtr.Zero);
+            Run(menu, Message("select-background", "id", id));
+            Run(menu, Request("delete-background", id, null));
+            Assert.True(library.Load().Background == null, "back to the original background");
+            Assert.Equal("none|0.5|True", page.Calls[1], "skin removed now");
+            Assert.Equal("已删除「sea」。", (string)page.State["message"], "notice");
+            Assert.Equal(0, ((object[])page.State["backgrounds"]).Length, "list updated");
+        }
+
+        [Test]
+        private static void DeletingAnotherBackgroundLeavesTheSkinAlone()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            TestFiles.WritePng(Path.Combine(library.Root, "backgrounds", "sky.png"), 8, 8);
+            var page = new FakePage();
+            var menu = new MenuController(library, page, () => IntPtr.Zero);
+            Run(menu, Message("select-background", "id", id));
+            Run(menu, Request("delete-background", "backgrounds/sky.png", null));
+            Assert.Equal(id, library.Load().Background, "selection kept");
+            Assert.Equal(1, page.Calls.Count, "skin untouched");
+        }
+
+        [Test]
+        private static void StateListsAssetsAndSelection()
+        {
+            string id;
+            AssetLibrary library = LibraryWithBackground(out id);
+            Preferences preferences = library.Load();
+            preferences.Background = id;
+            Dictionary<string, object> state = MenuController.BuildState(library, preferences, "hi");
+            var backgrounds = (object[])state["backgrounds"];
+            Assert.Equal(1, backgrounds.Length, "one background");
+            Assert.Equal("sea", (string)((IDictionary<string, object>)backgrounds[0])["name"], "display name");
+            Assert.Equal(id, (string)state["background"], "selection");
+            Assert.Equal("hi", (string)state["message"], "message");
+        }
+    }
+}

@@ -1,0 +1,136 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace CodexOverture
+{
+    // Covers the Codex window with the intro's first frame from the moment the window
+    // appears until the page-side intro is on screen. Owned by the Codex window, so it
+    // stays directly above it. Clicks pass through to Codex, which brings it to the
+    // foreground; the page-side intro already blocks input.
+    internal sealed class CoverWindow : Window
+    {
+        private static readonly TimeSpan FadeTime = TimeSpan.FromMilliseconds(160);
+        private readonly IntPtr owner;
+        private readonly DispatcherTimer follow;
+        private IntPtr handle;
+        private NativeMethods.Rect position;
+
+        internal CoverWindow(IntPtr owner, string posterPath)
+        {
+            this.owner = owner;
+            ShowActivated = false;
+            ShowInTaskbar = false;
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            AllowsTransparency = true;
+            Background = Brushes.Black;
+            Left = -32000;
+            Top = -32000;
+            Width = 1;
+            Height = 1;
+
+            var surface = new Grid { Background = Brushes.Black, ClipToBounds = true };
+            BitmapSource poster = Load(posterPath);
+            if (poster != null)
+            {
+                // Same layout as the page: the whole frame centred on black.
+                surface.Children.Add(new Image { Source = poster, Stretch = Stretch.Uniform });
+            }
+            Content = surface;
+            new WindowInteropHelper(this).Owner = owner;
+
+            follow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(32) };
+            follow.Tick += delegate { FollowOwner(); };
+        }
+
+        internal Task FadeOutAsync()
+        {
+            var done = new TaskCompletionSource<bool>();
+            var fade = new DoubleAnimation(Opacity, 0, FadeTime);
+            fade.Completed += delegate
+            {
+                Close();
+                done.TrySetResult(true);
+            };
+            BeginAnimation(OpacityProperty, fade);
+            return done.Task;
+        }
+
+        protected override void OnSourceInitialized(EventArgs args)
+        {
+            base.OnSourceInitialized(args);
+            handle = new WindowInteropHelper(this).Handle;
+            // A still image needs no GPU; skipping the Direct3D device saves roughly 100 MB.
+            HwndSource.FromHwnd(handle).CompositionTarget.RenderMode = RenderMode.SoftwareOnly;
+            long style = NativeMethods.GetWindowLongPtr(handle, NativeMethods.GwlExStyle).ToInt64();
+            NativeMethods.SetWindowLongPtr(handle, NativeMethods.GwlExStyle,
+                new IntPtr(style | NativeMethods.WsExNoActivate | NativeMethods.WsExToolWindow | NativeMethods.WsExTransparent));
+            FollowOwner();
+            follow.Start();
+        }
+
+        protected override void OnClosed(EventArgs args)
+        {
+            follow.Stop();
+            base.OnClosed(args);
+        }
+
+        private void FollowOwner()
+        {
+            NativeMethods.Rect area;
+            if (NativeMethods.DwmGetWindowAttribute(owner, NativeMethods.DwmaExtendedFrameBounds, out area,
+                    Marshal.SizeOf(typeof(NativeMethods.Rect))) != 0
+                || area.Right <= area.Left || area.Bottom <= area.Top)
+            {
+                var origin = new NativeMethods.Point();
+                if (!NativeMethods.GetClientRect(owner, out area) || !NativeMethods.ClientToScreen(owner, ref origin)) return;
+                area = new NativeMethods.Rect
+                {
+                    Left = origin.X,
+                    Top = origin.Y,
+                    Right = origin.X + area.Right,
+                    Bottom = origin.Y + area.Bottom
+                };
+            }
+            if (area.Left == position.Left && area.Top == position.Top
+                && area.Right == position.Right && area.Bottom == position.Bottom)
+                return;
+            if (NativeMethods.SetWindowPos(handle, IntPtr.Zero, area.Left, area.Top,
+                    area.Right - area.Left, area.Bottom - area.Top, NativeMethods.SwpNoZOrderNoActivate))
+                position = area;
+        }
+
+        private static BitmapSource Load(string path)
+        {
+            if (path == null || !File.Exists(path)) return null;
+            try
+            {
+                using (FileStream stream = File.OpenRead(path))
+                {
+                    var image = new BitmapImage();
+                    image.BeginInit();
+                    image.CacheOption = BitmapCacheOption.OnLoad;
+                    image.StreamSource = stream;
+                    image.EndInit();
+                    image.Freeze();
+                    return image;
+                }
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            catch (NotSupportedException) { return null; }
+            // A cached poster cut short (say, by a crash while it was written) shows no cover.
+            catch (FileFormatException) { return null; }
+        }
+    }
+}
