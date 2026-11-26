@@ -1053,7 +1053,7 @@
     if (key.indexOf('confirm:') === 0) keys.push('delete:' + key.slice(8));
     keys.push(key.replace(/^(rename|delete|confirm):/, 'row:'));
     for (var i = 0; i < keys.length; i++) {
-      var target = scroller.querySelector('[data-focus="' + CSS.escape(keys[i]) + '"]');
+      var target = scroller.querySelector('[data-focus="' + window.CSS.escape(keys[i]) + '"]');
       if (target && !target.disabled) { target.focus({ preventScroll: true }); return; }
     }
     focusSelected();

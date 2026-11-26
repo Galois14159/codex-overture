@@ -215,6 +215,8 @@
       placing = true;
       requestAnimationFrame(function () {
         placing = false;
+        // A re-run of this script has replaced this layer; its own observer places the new one.
+        if (M.wallpaperLayer !== layer) return;
         place();
         // In window mode the layer stays put once the shell has been seen.
         if (layout === 'window' && layer.parentNode && M.layerObserver) { M.layerObserver.disconnect(); M.layerObserver = null; }

@@ -1,0 +1,137 @@
+// Runs menu.js in headless Edge (the same engine as Codex) and walks through the menu the way a
+// user would: select, a host state while a row has the focus, delete, rename, drag, keyboard.
+// The C# tests only check the page scripts' syntax; this catches errors that only show up when
+// the script runs. Usage: node menu-smoke.js <menu.js> <msedge.exe>. Exit code 1 on a failure.
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
+
+const [menuPath, edgePath] = process.argv.slice(2);
+const script = fs.readFileSync(menuPath, 'utf8').replace('__CONFIG__', '{}');
+const port = 9400 + Math.floor(Math.random() * 500);
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'overture-smoke-'));
+const edge = spawn(edgePath, ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + profile,
+  '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function targets() {
+  return new Promise((resolve, reject) => {
+    http.get('http://127.0.0.1:' + port + '/json/list', response => {
+      let body = '';
+      response.on('data', chunk => { body += chunk; });
+      response.on('end', () => { try { resolve(JSON.parse(body)); } catch (error) { reject(error); } });
+    }).on('error', reject);
+  });
+}
+
+const state = {
+  backgrounds: [
+    { id: 'backgrounds/a.png', name: 'a', video: false, strength: 0.5 },
+    { id: 'backgrounds/b.png', name: 'b', video: false, strength: 0.5 }
+  ],
+  intros: [{ id: 'intros/x.mp4', name: 'x', video: true, frames: 100, end: 4, loop: 0 }],
+  background: 'backgrounds/a.png', intro: null, layout: 'card', strength: 0.5, message: ''
+};
+const S = s => JSON.stringify(s);
+const ROOT = "[...document.querySelectorAll('*')].find(e => e.shadowRoot && e.shadowRoot.querySelector('.panel')).shadowRoot";
+const TRIGGER = "[...document.querySelectorAll('*')].find(e => e.shadowRoot && e.shadowRoot.querySelector('.trigger')).shadowRoot.querySelector('.trigger')";
+const TICK = 'await new Promise(r => setTimeout(r, 30));';
+const focusKey = 'const a = R.activeElement; return a && a.getAttribute("data-focus");';
+const row = id => 'R.querySelector(\'.row[data-id="' + id + '"]\')';
+
+// [what, page code returning a value, the expected value]
+const steps = [
+  ['the menu opens', TRIGGER + '.click(); return R.querySelector(".panel").hidden;', false],
+  ['clicking a row sends the selection', 'const r = ' + row('backgrounds/b.png') + '; r.focus(); r.click(); ' +
+    'return window.sent.some(m => m.type === "select-background" && m.id === "backgrounds/b.png");', true],
+  ['a host state keeps the focus and shows its notice', 'window.__overture.menu.setState(' +
+    S(Object.assign({}, state, { background: 'backgrounds/b.png', message: '已导入' })) + '); ' +
+    'const a = R.activeElement; return [a && a.getAttribute("data-focus"), R.querySelector(".toast").textContent];',
+    ['row:background:backgrounds/b.png', '已导入']],
+  ['删除 moves the focus to 确认删除', row('backgrounds/a.png') + '.querySelector(".tool.danger").click(); ' + focusKey,
+    'confirm:background:backgrounds/a.png'],
+  ['a rename keeps its text across a host state', 'window.__overture.menu.setState(' + S(state) + '); ' +
+    row('backgrounds/a.png') + '.querySelector(".tool:not(.danger)").click(); ' + TICK +
+    'const i = R.querySelector(".rename"); i.value = "zz"; i.dispatchEvent(new Event("input")); ' +
+    'window.__overture.menu.setState(' + S(state) + '); ' + TICK +
+    'const j = R.querySelector(".rename"); return [j && j.value, R.activeElement === j];', ['zz', true]],
+  ['Escape ends the rename on its row', 'R.querySelector(".rename").dispatchEvent(new KeyboardEvent("keydown", ' +
+    '{ key: "Escape", bubbles: true })); ' + focusKey, 'row:background:backgrounds/a.png'],
+  ['dragging a row sends the new order', 'const rows = [...R.querySelectorAll(".page[data-tab=background] .row[data-id]")]; ' +
+    'const box = rows[1].getBoundingClientRect(); ' +
+    'const at = y => ({ bubbles: true, composed: true, pointerId: 1, button: 0, clientX: box.x + 20, clientY: box.y + 5 + y }); ' +
+    'rows[1].dispatchEvent(new PointerEvent("pointerdown", at(0))); ' +
+    'for (const y of [3, 8, -10, -25, -40]) document.dispatchEvent(new PointerEvent("pointermove", at(y))); ' + TICK +
+    'document.dispatchEvent(new PointerEvent("pointerup", at(-40))); ' + TICK +
+    'const sent = window.sent.filter(m => m.type === "reorder").pop(); return sent && sent.ids.join(" ");',
+    'backgrounds/b.png backgrounds/a.png'],
+  ['with 无 the loop start cannot be typed in', 'R.querySelector(\'[data-focus="segment:intro"]\').click(); ' +
+    'return R.querySelector(".frame-input").disabled;', true],
+  ['Escape closes the menu', 'R.querySelector(".panel").dispatchEvent(new KeyboardEvent("keydown", ' +
+    '{ key: "Escape", bubbles: true })); await new Promise(r => setTimeout(r, 250)); return R.querySelector(".panel").hidden;', true]
+];
+
+(async () => {
+  let list = [];
+  for (let i = 0; i < 100 && !list.some(t => t.type === 'page'); i++) {
+    try { list = await targets(); } catch (error) { await sleep(100); }
+  }
+  const socket = new WebSocket(list.find(t => t.type === 'page').webSocketDebuggerUrl);
+  const pending = {};
+  const errors = [];
+  let next = 0;
+  socket.onmessage = event => {
+    const message = JSON.parse(event.data);
+    if (message.id && pending[message.id]) { pending[message.id](message); delete pending[message.id]; }
+    if (message.method === 'Runtime.exceptionThrown') {
+      const details = message.params.exceptionDetails;
+      errors.push((details.exception && details.exception.description) || details.text);
+    }
+  };
+  const send = (method, params) => new Promise(resolve => {
+    const id = ++next;
+    pending[id] = resolve;
+    socket.send(JSON.stringify({ id: id, method: method, params: params }));
+  });
+  const run = async code => {
+    const reply = await send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true });
+    if (reply.result.exceptionDetails) {
+      const details = reply.result.exceptionDetails;
+      throw new Error((details.exception && details.exception.description) || details.text);
+    }
+    return reply.result.result.value;
+  };
+  await new Promise(resolve => { socket.onopen = resolve; });
+  await send('Runtime.enable');
+  await run('document.body.innerHTML = \'<nav><button aria-label="打开个人资料菜单">⚙</button></nav>\'; ' +
+    'window.sent = []; window.__overtureHost = text => window.sent.push(JSON.parse(text)); true');
+  await run(script + '; true');
+  await run('window.__overture.menu.setState(' + S(state) + '); true');
+
+  let failed = 0;
+  for (const [what, code, expected] of steps) {
+    let actual;
+    try { actual = await run('(async () => { const R = ' + ROOT + '; ' + code + ' })()'); }
+    catch (error) { actual = 'threw ' + error.message.split('\n')[0]; }
+    const ok = S(actual) === S(expected);
+    if (!ok) failed++;
+    console.log((ok ? 'PASS ' : 'FAIL ') + 'menu: ' + what + (ok ? '' : ' (got ' + S(actual) + ')'));
+  }
+  if (errors.length) {
+    failed++;
+    console.log('FAIL menu: errors in the page: ' + errors.map(e => e.split('\n')[0]).join(' | '));
+  }
+  socket.close();
+  return failed;
+})().then(failed => { finish(failed ? 1 : 0); }, error => { console.log('FAIL menu smoke test: ' + error.message); finish(1); });
+
+function finish(code) {
+  edge.kill();
+  setTimeout(() => {
+    try { fs.rmSync(profile, { recursive: true, force: true }); } catch (error) { }
+    process.exit(code);
+  }, 500);
+}

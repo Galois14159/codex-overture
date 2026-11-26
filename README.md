@@ -78,7 +78,7 @@ Codex 已经从原来的图标打开时点「Codex Overture」，程序会提示
 
 ## 从源码构建
 
-只用 Windows 自带的 .NET Framework 4.8 编译器（C# 5），不需要安装 Visual Studio。运行测试还需要 Node.js（检查页面脚本语法）。
+只用 Windows 自带的 .NET Framework 4.8 编译器（C# 5），不需要安装 Visual Studio。运行测试还需要 Node.js：检查页面脚本语法；装了 Edge 时，还会在无头 Edge（和 Codex 同一个浏览器内核）里实际操作一遍菜单。
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1            # 生成 Codex Overture.exe
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Test      # 运行单元测试
@@ -88,7 +88,7 @@ Codex 已经从原来的图标打开时点「Codex Overture」，程序会提示
 
 - `src/*.cs`：启动器（`Launcher`）、Codex 进程与窗口（`CodexApp`）、CDP 客户端（`CdpClient`、`CdpTargets`）、页面连接（`PageSession`）、把文件传进页面（`IntroTransfer`）、组装页面脚本（`PageScripts`）、菜单请求（`MenuController`）、素材与设置（`AssetLibrary`）、MP4 时长和帧（`Mp4Info`）、首帧图与遮罩（`PosterMaker`、`CoverWindow`）、菜单缩略图（`Thumbnails`）、快捷方式（`Setup`）、提示退出 Codex 的对话框（`QuitPrompt`）、版本信息（`AssemblyInfo`）、开发用诊断（`Diagnostics`）。
 - `src/page/*.js`：注入 Codex 页面的脚本，构建时作为资源嵌进 exe。`skin.js` 背景，`menu.js` 菜单，`splash.js` 开场，`seamless.js` 无缝循环（由 `/* include seamless.js */` 并进 `skin.js` 和 `splash.js`）。
-- `tests/`：单元测试和测试用的示例视频。
+- `tests/`：单元测试、测试用的示例视频，以及在无头 Edge 里操作菜单的冒烟测试 `menu-smoke.js`。
 - `docs/images/`：README 里的截图。
 - `src/app.ico`：程序和快捷方式的图标，构建时编进 exe。
 - `package/`：打包时放进压缩包的使用说明和卸载脚本。

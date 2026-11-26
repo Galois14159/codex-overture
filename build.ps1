@@ -50,6 +50,16 @@ if ($Test) {
     }
     & $testExe
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
+    # The menu, run for real in Edge (Codex's engine). Skipped where Edge or node is missing.
+    $edge = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) | Where-Object { $_ } |
+        ForEach-Object { Join-Path $_ 'Microsoft\Edge\Application\msedge.exe' } |
+        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($node -and $edge) {
+        & $node.Source (Join-Path $PSScriptRoot 'tests\menu-smoke.js') (Join-Path $pageDir 'menu.js') $edge
+        if ($LASTEXITCODE -ne 0) { throw 'Menu smoke test failed.' }
+    } else {
+        Write-Warning 'Edge or node is missing; the menu smoke test was skipped.'
+    }
     return
 }
 
