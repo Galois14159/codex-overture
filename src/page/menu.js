@@ -575,6 +575,8 @@
   }
 
   var pointerHeld = false;
+  // Deleted, until the host's next state, which no longer lists it.
+  var deletedId = null;
   var renderPending = false;
 
   // A rebuild while a button is held would replace what was pressed: the click never arrives and
@@ -684,6 +686,7 @@
           // focus goes to the row first: a disabled button drops it out of the menu.
           line.focus({ preventScroll: true });
           confirm.disabled = true;
+          deletedId = id;
           confirmId = null;
           clearTimeout(confirmTimer);
           send('delete-' + kind, { id: id });
@@ -714,7 +717,8 @@
       line.addEventListener('mouseenter', function () { if (!drag || !drag.active) schedulePreview(asset, kind, line); });
       line.addEventListener('mouseleave', hidePreview);
     }
-    function pick() { if (!selected) choose(kind, id); }
+    // Not the row just deleted: a repeated Enter on 确认删除 lands on it once the focus moved.
+    function pick() { if (!selected && id !== deletedId) choose(kind, id); }
     line.addEventListener('click', pick);
     line.addEventListener('keydown', function (event) {
       // Enter on the rename or delete button belongs to that button.
@@ -1294,6 +1298,7 @@
         before.forEach(function (id) { if (after.indexOf(id) < 0) forgetAsset(id); });
         after.forEach(function (id) { if (before.indexOf(id) < 0) forgetAsset(id); });
         state = next;
+        deletedId = null;
         if (pendingLoop) (state.intros || []).forEach(function (intro) { if (intro.id === pendingLoop.id) intro.loop = pendingLoop.frame; });
       }
       // A rename in progress carries on unless its asset is gone.

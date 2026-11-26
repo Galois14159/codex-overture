@@ -42,6 +42,9 @@ const state = {
   background: 'backgrounds/a.png', intro: null, layout: 'card', strength: 0.5, message: ''
 };
 const S = s => JSON.stringify(s);
+// Steps that check where the focus went use a row that is not the selected one: a broken restore
+// falls back to the selected row, and must not look like a working one.
+const withB = Object.assign({}, state, { background: 'backgrounds/b.png' });
 const ROOT = "[...document.querySelectorAll('*')].find(e => e.shadowRoot && e.shadowRoot.querySelector('.panel')).shadowRoot";
 const TRIGGER = "[...document.querySelectorAll('*')].find(e => e.shadowRoot && e.shadowRoot.querySelector('.trigger')).shadowRoot.querySelector('.trigger')";
 const TICK = 'await new Promise(r => setTimeout(r, 30));';
@@ -54,23 +57,29 @@ const steps = [
   ['clicking a row sends the selection', 'const r = ' + row('backgrounds/b.png') + '; r.focus(); r.click(); ' +
     'return window.sent.some(m => m.type === "select-background" && m.id === "backgrounds/b.png");', true],
   ['a host state keeps the focus and shows its notice', 'window.__overture.menu.setState(' +
-    S(Object.assign({}, state, { background: 'backgrounds/b.png', message: '已导入' })) + '); ' +
+    S(Object.assign({}, state, { message: '已导入' })) + '); ' +
     'const a = R.activeElement; return [a && a.getAttribute("data-focus"), R.querySelector(".toast").textContent];',
     ['row:background:backgrounds/b.png', '已导入']],
-  ['删除 moves the focus to 确认删除', row('backgrounds/a.png') + '.querySelector(".tool.danger").click(); ' + focusKey,
-    'confirm:background:backgrounds/a.png'],
-  ['a double click on 确认删除 sends one delete', 'const c = R.querySelector(".confirm"); c.click(); c.click(); ' +
-    'return window.sent.filter(m => m.type === "delete-background").length;', 1],
-  ['a rename keeps its text across a host state', 'window.__overture.menu.setState(' + S(state) + '); ' +
+  // b, not the selected a: Enter on a selected row selects nothing anyway.
+  ['删除 moves the focus to 确认删除', row('backgrounds/b.png') + '.querySelector(".tool.danger").click(); ' + focusKey,
+    'confirm:background:backgrounds/b.png'],
+  ['a double click or a repeated Enter on 确认删除 deletes once, selects nothing',
+    'const mark = window.sent.length; const c = R.querySelector(".confirm"); c.click(); c.click(); ' +
+    'R.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); ' +
+    'const later = window.sent.slice(mark); ' +
+    'return [later.filter(m => m.type === "delete-background").length, later.some(m => m.type === "select-background")];',
+    [1, false]],
+  ['a rename keeps its text across a host state', 'window.__overture.menu.setState(' + S(withB) + '); ' +
     row('backgrounds/a.png') + '.querySelector(".tool:not(.danger)").click(); ' + TICK +
     'const i = R.querySelector(".rename"); i.value = "zz"; i.dispatchEvent(new Event("input")); ' +
-    'window.__overture.menu.setState(' + S(state) + '); ' + TICK +
+    'window.__overture.menu.setState(' + S(withB) + '); ' + TICK +
     'const j = R.querySelector(".rename"); return [j && j.value, R.activeElement === j];', ['zz', true]],
   ['Escape ends the rename on its row', 'R.querySelector(".rename").dispatchEvent(new KeyboardEvent("keydown", ' +
     '{ key: "Escape", bubbles: true })); ' + focusKey, 'row:background:backgrounds/a.png'],
   // Chromium sends no click when the pressed element is replaced before the release, so the
   // pressed row must still be in the page then.
-  ['clicking another row mid-rename saves and selects', 'const mark = window.sent.length; ' +
+  ['clicking another row mid-rename saves and selects', 'window.__overture.menu.setState(' + S(state) + '); ' +
+    'const mark = window.sent.length; ' +
     row('backgrounds/a.png') + '.querySelector(".tool:not(.danger)").click(); ' +
     TICK + 'const i = R.querySelector(".rename"); i.focus(); i.value = "a2"; i.dispatchEvent(new Event("input")); ' +
     'const b = ' + row('backgrounds/b.png') + '; const at = { bubbles: true, composed: true, pointerId: 1, button: 0 }; ' +
@@ -123,12 +132,12 @@ const steps = [
 
 (async () => {
   let list = [];
-  for (let i = 0; i < 100 && !list.some(t => t.type === 'page'); i++) {
+  for (let i = 0; i < 300 && !list.some(t => t.type === 'page'); i++) {
     try { list = await targets(); } catch (error) { list = []; }
     if (!list.some(t => t.type === 'page')) await sleep(100);
   }
   const target = list.find(t => t.type === 'page');
-  if (!target) throw new Error('Edge showed no page in 10 seconds');
+  if (!target) throw new Error('Edge showed no page in 30 seconds');
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   const pending = {};
   const errors = [];
