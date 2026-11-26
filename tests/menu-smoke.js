@@ -14,7 +14,7 @@ const script = fs.readFileSync(menuPath, 'utf8').replace('__CONFIG__', '{}');
 const port = 9400 + Math.floor(Math.random() * 500);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'overture-smoke-'));
 const edge = spawn(edgePath, ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + profile,
-  '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
+  '--no-first-run', '--no-default-browser-check', 'data:text/html,<!doctype html><title>menu</title>'], { stdio: 'ignore' });
 edge.on('error', error => { console.log('FAIL menu smoke test: Edge did not start: ' + error.message); finish(1); });
 // Edge going away mid-run would otherwise leave nothing pending, and node would exit with 0.
 edge.on('exit', () => { if (!finishing) { console.log('FAIL menu smoke test: Edge exited during the run'); finish(1); } });
@@ -371,9 +371,15 @@ const steps = [
     await away(send);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box[0], y: box[1] });
     const shown = await page(TICK + 'return R.querySelector(".preview.frame").classList.contains("show");');
+    // A drag released over the control: the frame stays while the mouse is still on it.
+    const mouse = (type, x) => send('Input.dispatchMouseEvent', { type: type, x: x, y: box[1], button: 'left', clickCount: 1 });
+    await mouse('mousePressed', box[0]);
+    await mouse('mouseMoved', box[0] + 10);
+    await mouse('mouseReleased', box[0] + 10);
+    const kept = await page(TICK + 'return R.querySelector(".preview.frame").classList.contains("show");');
     await away(send);
-    return [shown, await page(TICK + 'return R.querySelector(".preview.frame").classList.contains("show");')];
-  }, [true, false]],
+    return [shown, kept, await page(TICK + 'return R.querySelector(".preview.frame").classList.contains("show");')];
+  }, [true, true, false]],
   // The hover clip is only in the page while it plays; a detached one still gets its styles.
   ['a preview video is capped like a thumbnail', 'const v = document.createElement("video"); v.className = "clip solo"; ' +
     'R.querySelector(".preview:not(.frame)").appendChild(v); const c = getComputedStyle(v); const r = [c.maxWidth, c.maxHeight]; v.remove(); ' +
