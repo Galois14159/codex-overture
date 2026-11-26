@@ -61,6 +61,13 @@ namespace CodexOverture.Tests
         }
 
         [Test]
+        private static void TheMenuUsesNoBrowserTooltips()
+        {
+            string script = PageScripts.Build("menu.js", new Dictionary<string, object>());
+            Assert.True(!script.Contains(".title =") && !script.Contains("'title'"), "no title attributes");
+        }
+
+        [Test]
         private static void UnknownScriptThrows()
         {
             Assert.Throws<InvalidOperationException>(() => PageScripts.Build("missing.js", null));

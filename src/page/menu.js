@@ -261,10 +261,10 @@
     return node;
   }
 
+  // No title attribute: the browser's own tooltip box looks out of place in Codex.
   function iconButton(className, glyph, title, onClick) {
     var button = element('button', className);
     button.type = 'button';
-    button.title = title;
     button.setAttribute('aria-label', title);
     button.innerHTML = glyph;
     button.addEventListener('click', function (event) { event.stopPropagation(); onClick(); });
@@ -569,7 +569,6 @@
     line.tabIndex = 0;
     line.setAttribute('role', 'button');
     var name = element('span', 'name', label);
-    name.title = label;
     line.appendChild(name);
     if (asset) {
       var tools = element('span', 'tools' + (confirmId === id ? ' confirming' : ''));
@@ -592,7 +591,6 @@
     if (selected) {
       var check = element('span', 'check');
       check.innerHTML = GLYPHS.check;
-      check.title = '使用中';
       line.appendChild(check);
     }
     if (asset) line.addEventListener('pointerdown', function (event) { startPress(event, line, kind); });
